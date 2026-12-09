@@ -884,3 +884,194 @@ def test_emergency_contacts_voice_sos_and_mobile_access(client: TestClient):
     assert body["proposed_action"]["phone_number"] == "+91 9876543210"
 
     assert client.delete(f"/api/emergency/contacts/{cid}", headers=headers).status_code == 204
+
+
+def test_multi_agent_system_delegation_approval_data_and_automation(client: TestClient):
+    headers = register_and_get_headers(client, "multiagent@example.com")
+
+    # 1. All 8 agents auto-provisioned
+    agents_resp = client.get("/api/agents", headers=headers)
+    assert agents_resp.status_code == 200
+    agent_ids = {a["agent_id"] for a in agents_resp.json()}
+    assert agent_ids == {
+        "master-agent",
+        "research-agent",
+        "coding-agent",
+        "voice-agent",
+        "personal-assistant-agent",
+        "data-analyst-agent",
+        "automation-agent",
+        "memory-agent",
+    }
+
+    # 2. Agent lifecycle controls (pause / resume / deactivate / activate)
+    paused = client.post(
+        "/api/agents/voice-agent/control",
+        headers=headers,
+        json={"action": "pause"},
+    )
+    assert paused.status_code == 200
+    assert paused.json()["status"] == "paused"
+
+    resumed = client.post(
+        "/api/agents/voice-agent/control",
+        headers=headers,
+        json={"action": "resume"},
+    )
+    assert resumed.status_code == 200
+    assert resumed.json()["status"] == "active"
+
+    # Cannot deactivate Master Agent
+    assert (
+        client.post(
+            "/api/agents/master-agent/control",
+            headers=headers,
+            json={"action": "deactivate"},
+        ).status_code
+        == 400
+    )
+
+    # 3. Data Analyst Agent: CSV upload, cleaning, stats, chart, and downloadable report
+    csv_bytes = (
+        b"Department,Revenue,Headcount\n"
+        b"Engineering,120000,10\n"
+        b"Engineering,120000,10\n"
+        b"AI Research,180000,6\n"
+    )
+    ds_resp = client.post(
+        "/api/agents/data/upload",
+        headers=headers,
+        files={"file": ("metrics.csv", csv_bytes, "text/csv")},
+    )
+    assert ds_resp.status_code == 201, ds_resp.text
+    ds_data = ds_resp.json()
+    assert ds_data["row_count"] == 2  # duplicate row cleaned
+    assert ds_data["summary_stats_json"]["duplicates_removed"] == 1
+    assert len(ds_data["chart_data_json"]) >= 2
+
+    report_dl = client.get(
+        f"/api/agents/data/{ds_data['id']}/report", headers=headers
+    )
+    assert report_dl.status_code == 200
+    assert "Data Analysis Report: metrics.csv" in report_dl.text
+
+    # 4. Automation Agent: SSRF protection + explicit approval gate + execution
+    ssrf = client.post(
+        "/api/agents/workflows",
+        headers=headers,
+        json={
+            "name": "Bad Local Webhook",
+            "action_type": "approved_webhook",
+            "config_json": {"url": "http://127.0.0.1:8000/api/health"},
+        },
+    )
+    assert ssrf.status_code == 400
+
+    wf = client.post(
+        "/api/agents/workflows",
+        headers=headers,
+        json={
+            "name": "Daily Task Briefing",
+            "action_type": "daily_briefing",
+            "requires_approval": True,
+        },
+    )
+    assert wf.status_code == 201
+    wf_id = wf.json()["id"]
+
+    # Unapproved execution blocked
+    assert (
+        client.post(
+            f"/api/agents/workflows/{wf_id}/run",
+            headers=headers,
+            json={"approve_execution": False},
+        ).status_code
+        == 403
+    )
+
+    # Approved execution succeeds
+    wf_ok = client.post(
+        f"/api/agents/workflows/{wf_id}/run",
+        headers=headers,
+        json={"approve_execution": True},
+    )
+    assert wf_ok.status_code == 200
+    assert wf_ok.json()["last_status"] == "completed"
+
+    # 5. Master Agent autonomous delegation + parallel execution + agent communication
+    mock_plan = (
+        '{"subtasks": ['
+        '{"step_index": 1, "agent_id": "memory-agent", "title": "Fetch memory", "instructions": "Check memory", "depends_on_step": null},'
+        '{"step_index": 2, "agent_id": "research-agent", "title": "Research FastAPI", "instructions": "FastAPI multi agent", "depends_on_step": null},'
+        '{"step_index": 3, "agent_id": "coding-agent", "title": "Generate code", "instructions": "Write Python handler", "depends_on_step": 2}'
+        ']}'
+    )
+    with (
+        patch(
+            "app.agents.master_agent.generate_chat_completion",
+            side_effect=[mock_plan, "Final Master Report: All 3 subtasks validated."],
+        ),
+        patch(
+            "app.agents.specialized_agents.research_topic",
+            return_value=type(
+                "MockRes",
+                (),
+                {
+                    "verified_summary_points": ["FastAPI supports async tasks [1]"],
+                    "verified_sources": [
+                        SearchSource(
+                            title="FastAPI",
+                            url="https://fastapi.tiangolo.com",
+                            snippet="Async Python framework",
+                        )
+                    ],
+                    "ai_analysis_and_conclusions": "Ideal for multi-agent backends.",
+                },
+            )(),
+        ),
+        patch(
+            "app.agents.specialized_agents.generate_chat_completion",
+            return_value="def run():\n    return 'ok'",
+        ),
+    ):
+        run_resp = client.post(
+            "/api/agents/runs",
+            headers=headers,
+            json={
+                "goal": "Research FastAPI and generate a Python starter script",
+                "run_in_background": False,
+            },
+        )
+        assert run_resp.status_code == 201, run_resp.text
+        run_body = run_resp.json()
+        assert run_body["status"] == "completed"
+        assert len(run_body["subtasks"]) == 3
+        assert all(s["status"] == "completed" for s in run_body["subtasks"])
+        assert len(run_body["messages"]) >= 4
+        assert "Final Master Report" in run_body["final_report"]
+
+    # 6. Human approval gate blocks sensitive goals until explicitly approved
+    with patch(
+        "app.agents.master_agent.generate_chat_completion",
+        return_value=mock_plan,
+    ):
+        sensitive = client.post(
+            "/api/agents/runs",
+            headers=headers,
+            json={
+                "goal": "Send email to boss@example.com with project update",
+                "run_in_background": False,
+            },
+        )
+        assert sensitive.status_code == 201
+        sens_body = sensitive.json()
+        assert sens_body["status"] == "awaiting_approval"
+        assert sens_body["approval_reason"]
+
+        rejected = client.post(
+            f"/api/agents/runs/{sens_body['id']}/approve",
+            headers=headers,
+            json={"approve": False, "note": "Not ready"},
+        )
+        assert rejected.status_code == 200
+        assert rejected.json()["status"] == "cancelled"

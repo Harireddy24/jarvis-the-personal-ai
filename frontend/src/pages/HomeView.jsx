@@ -4,6 +4,7 @@ import {
   Bot,
   Briefcase,
   CheckSquare,
+  Cpu,
   FileText,
   Globe,
   MapPin,
@@ -50,6 +51,13 @@ export default function HomeView({ user, onNavigate }) {
   }, []);
 
   const quickActions = [
+    {
+      id: 'agents',
+      title: 'Multi-Agent Hub',
+      desc: 'Master Agent delegating across 7 specialized agents.',
+      icon: Cpu,
+      accent: 'from-cyan-500/25 to-indigo-600/25 text-cyan-300',
+    },
     {
       id: 'voice',
       title: 'Voice HUD',

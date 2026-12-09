@@ -199,3 +199,127 @@ CREATE TABLE IF NOT EXISTS emergency_contacts (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   INDEX idx_emergency_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. Autonomous Agents Registry Table
+CREATE TABLE IF NOT EXISTS agents (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  agent_id VARCHAR(64) NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  description TEXT NOT NULL,
+  responsibilities JSON NOT NULL,
+  system_instructions TEXT NOT NULL,
+  available_tools JSON NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'active', -- 'active' | 'inactive' | 'paused'
+  execution_state VARCHAR(32) NOT NULL DEFAULT 'idle', -- 'idle' | 'running' | 'error'
+  last_error TEXT NULL,
+  tasks_completed INT NOT NULL DEFAULT 0,
+  tasks_failed INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_agents_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  UNIQUE KEY uq_user_agent (user_id, agent_id),
+  INDEX idx_agents_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 14. Autonomous Agent Runs Table
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  goal TEXT NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'queued', -- 'queued' | 'planning' | 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'paused' | 'cancelled'
+  plan_json JSON NULL,
+  final_report LONGTEXT NULL,
+  error_message TEXT NULL,
+  retry_count INT NOT NULL DEFAULT 0,
+  max_retries INT NOT NULL DEFAULT 2,
+  approval_reason TEXT NULL,
+  scheduled_for DATETIME NULL,
+  cron_expression VARCHAR(64) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  completed_at DATETIME NULL,
+  CONSTRAINT fk_agent_runs_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_agent_runs_user_status (user_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15. Agent Subtasks Table
+CREATE TABLE IF NOT EXISTS agent_subtasks (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  run_id INT NOT NULL,
+  user_id INT NOT NULL,
+  step_index INT NOT NULL,
+  agent_id VARCHAR(64) NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  instructions TEXT NOT NULL,
+  depends_on_step INT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'pending',
+  output_text LONGTEXT NULL,
+  artifacts_json JSON NULL,
+  error_log TEXT NULL,
+  attempt_count INT NOT NULL DEFAULT 0,
+  requires_approval BOOLEAN NOT NULL DEFAULT FALSE,
+  approval_granted BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  completed_at DATETIME NULL,
+  CONSTRAINT fk_subtasks_run
+    FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE,
+  CONSTRAINT fk_subtasks_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_subtasks_run (run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 16. Inter-Agent Messages Table
+CREATE TABLE IF NOT EXISTS agent_messages (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  run_id INT NOT NULL,
+  from_agent_id VARCHAR(64) NOT NULL,
+  to_agent_id VARCHAR(64) NOT NULL,
+  message_type VARCHAR(32) NOT NULL DEFAULT 'handoff',
+  content TEXT NOT NULL,
+  payload_json JSON NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_agent_msgs_run
+    FOREIGN KEY (run_id) REFERENCES agent_runs(id) ON DELETE CASCADE,
+  INDEX idx_agent_msgs_run (run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 17. Data Analyst Datasets Table
+CREATE TABLE IF NOT EXISTS data_datasets (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  filename VARCHAR(255) NOT NULL,
+  row_count INT NOT NULL DEFAULT 0,
+  columns_json JSON NOT NULL,
+  summary_stats_json JSON NOT NULL,
+  chart_data_json JSON NOT NULL,
+  cleaned_preview_json JSON NOT NULL,
+  report_text LONGTEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_datasets_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_datasets_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 18. Automation Workflows Table
+CREATE TABLE IF NOT EXISTS automation_workflows (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  name VARCHAR(160) NOT NULL,
+  description TEXT NULL,
+  action_type VARCHAR(64) NOT NULL,
+  config_json JSON NULL,
+  schedule_cron VARCHAR(64) NULL,
+  is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  requires_approval BOOLEAN NOT NULL DEFAULT TRUE,
+  last_run_at DATETIME NULL,
+  last_status VARCHAR(32) NULL,
+  last_output TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_workflows_user
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_workflows_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

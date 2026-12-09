@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.config import get_settings
 from app.database import SessionLocal, init_db
 from app.routers import (
+    agents_router,
     assistant_router,
     auth_router,
     career_router,
@@ -92,6 +93,7 @@ app.include_router(document_router.router)
 app.include_router(career_router.router)
 app.include_router(location_router.router)
 app.include_router(emergency_router.router)
+app.include_router(agents_router.router)
 
 
 @app.get("/api/health", tags=["System"])

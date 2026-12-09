@@ -302,4 +302,64 @@ export const api = {
     }),
   deleteEmergencyContact: (id) =>
     request(`/emergency/contacts/${id}`, { method: 'DELETE' }),
+
+  // Autonomous Multi-Agent System
+  listAgents: () => request('/agents'),
+  controlAgent: (agentId, action) =>
+    request(`/agents/${agentId}/control`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  listAgentRuns: (statusFilter = 'all') =>
+    request(`/agents/runs?status_filter=${statusFilter}`),
+  getAgentRun: (runId) => request(`/agents/runs/${runId}`),
+  createAgentRun: (payload) =>
+    request('/agents/runs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  approveAgentRun: (runId, approve, note = '') =>
+    request(`/agents/runs/${runId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ approve, note: note || null }),
+    }),
+  pauseAgentRun: (runId) =>
+    request(`/agents/runs/${runId}/pause`, { method: 'POST' }),
+  resumeAgentRun: (runId) =>
+    request(`/agents/runs/${runId}/resume`, { method: 'POST' }),
+  cancelAgentRun: (runId) =>
+    request(`/agents/runs/${runId}/cancel`, { method: 'POST' }),
+  uploadDataset: (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return request('/agents/data/upload', { method: 'POST', body: formData });
+  },
+  listDatasets: () => request('/agents/data'),
+  downloadDatasetReport: async (datasetId, filename = 'report.md') => {
+    const token = getStoredToken();
+    const res = await fetch(`${API_BASE_URL}/agents/data/${datasetId}/report`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error('Failed to download dataset report.');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+  listWorkflows: () => request('/agents/workflows'),
+  createWorkflow: (payload) =>
+    request('/agents/workflows', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  runWorkflow: (workflowId, approveExecution = false) =>
+    request(`/agents/workflows/${workflowId}/run`, {
+      method: 'POST',
+      body: JSON.stringify({ approve_execution: approveExecution }),
+    }),
+  deleteWorkflow: (workflowId) =>
+    request(`/agents/workflows/${workflowId}`, { method: 'DELETE' }),
 };

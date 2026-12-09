@@ -11,6 +11,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 
@@ -98,6 +99,30 @@ class User(Base):
     )
     emergency_contacts = relationship(
         "EmergencyContact",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    agents = relationship(
+        "AgentConfig",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    agent_runs = relationship(
+        "AgentRun",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    datasets = relationship(
+        "DataDataset",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    workflows = relationship(
+        "AutomationWorkflow",
         back_populates="user",
         cascade="all, delete-orphan",
         passive_deletes=True,
@@ -358,3 +383,188 @@ class EmergencyContact(Base):
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     user = relationship("User", back_populates="emergency_contacts")
+
+
+class AgentConfig(Base):
+    """Per-user autonomous agent registry and runtime controls."""
+
+    __tablename__ = "agents"
+    __table_args__ = (
+        UniqueConstraint("user_id", "agent_id", name="uq_user_agent"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    agent_id = Column(String(64), nullable=False)
+    name = Column(String(120), nullable=False)
+    description = Column(Text, nullable=False)
+    responsibilities = Column(JSON, nullable=False)
+    system_instructions = Column(Text, nullable=False)
+    available_tools = Column(JSON, nullable=False)
+    status = Column(String(32), default="active", nullable=False)
+    execution_state = Column(String(32), default="idle", nullable=False)
+    last_error = Column(Text, nullable=True)
+    tasks_completed = Column(Integer, default=0, nullable=False)
+    tasks_failed = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    user = relationship("User", back_populates="agents")
+
+
+class AgentRun(Base):
+    """Autonomous Master Agent mission run."""
+
+    __tablename__ = "agent_runs"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    goal = Column(Text, nullable=False)
+    status = Column(String(32), default="queued", nullable=False, index=True)
+    plan_json = Column(JSON, nullable=True)
+    final_report = Column(Text, nullable=True)
+    error_message = Column(Text, nullable=True)
+    retry_count = Column(Integer, default=0, nullable=False)
+    max_retries = Column(Integer, default=2, nullable=False)
+    approval_reason = Column(Text, nullable=True)
+    scheduled_for = Column(DateTime, nullable=True)
+    cron_expression = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    completed_at = Column(DateTime, nullable=True)
+
+    user = relationship("User", back_populates="agent_runs")
+    subtasks = relationship(
+        "AgentSubtask",
+        back_populates="run",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="AgentSubtask.step_index.asc()",
+    )
+    messages = relationship(
+        "AgentMessage",
+        back_populates="run",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="AgentMessage.created_at.asc()",
+    )
+
+
+class AgentSubtask(Base):
+    """Subtask delegated to a specialized agent inside an AgentRun."""
+
+    __tablename__ = "agent_subtasks"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    run_id = Column(
+        Integer,
+        ForeignKey("agent_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    step_index = Column(Integer, nullable=False)
+    agent_id = Column(String(64), nullable=False)
+    title = Column(String(255), nullable=False)
+    instructions = Column(Text, nullable=False)
+    depends_on_step = Column(Integer, nullable=True)
+    status = Column(String(32), default="pending", nullable=False)
+    output_text = Column(Text, nullable=True)
+    artifacts_json = Column(JSON, nullable=True)
+    error_log = Column(Text, nullable=True)
+    attempt_count = Column(Integer, default=0, nullable=False)
+    requires_approval = Column(Boolean, default=False, nullable=False)
+    approval_granted = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    completed_at = Column(DateTime, nullable=True)
+
+    run = relationship("AgentRun", back_populates="subtasks")
+
+
+class AgentMessage(Base):
+    """Inter-agent communication and handoff log."""
+
+    __tablename__ = "agent_messages"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    run_id = Column(
+        Integer,
+        ForeignKey("agent_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    from_agent_id = Column(String(64), nullable=False)
+    to_agent_id = Column(String(64), nullable=False)
+    message_type = Column(String(32), default="handoff", nullable=False)
+    content = Column(Text, nullable=False)
+    payload_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+    run = relationship("AgentRun", back_populates="messages")
+
+
+class DataDataset(Base):
+    """Uploaded CSV/Excel dataset analyzed by Data Analyst Agent."""
+
+    __tablename__ = "data_datasets"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    filename = Column(String(255), nullable=False)
+    row_count = Column(Integer, default=0, nullable=False)
+    columns_json = Column(JSON, nullable=False)
+    summary_stats_json = Column(JSON, nullable=False)
+    chart_data_json = Column(JSON, nullable=False)
+    cleaned_preview_json = Column(JSON, nullable=False)
+    report_text = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+    user = relationship("User", back_populates="datasets")
+
+
+class AutomationWorkflow(Base):
+    """Saved and scheduled workflow managed by Automation Agent."""
+
+    __tablename__ = "automation_workflows"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(160), nullable=False)
+    description = Column(Text, nullable=True)
+    action_type = Column(String(64), nullable=False)
+    config_json = Column(JSON, nullable=True)
+    schedule_cron = Column(String(64), nullable=True)
+    is_enabled = Column(Boolean, default=True, nullable=False)
+    requires_approval = Column(Boolean, default=True, nullable=False)
+    last_run_at = Column(DateTime, nullable=True)
+    last_status = Column(String(32), nullable=True)
+    last_output = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    user = relationship("User", back_populates="workflows")

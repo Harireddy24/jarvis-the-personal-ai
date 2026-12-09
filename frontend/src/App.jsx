@@ -3,6 +3,7 @@ import { Loader2, Menu, Mic, PhoneCall, Search, ShieldCheck } from 'lucide-react
 import AuthPage from './components/AuthPage';
 import Sidebar, { NAV_ITEMS } from './components/Sidebar';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import AgentsView from './pages/AgentsView';
 import AssistantView from './pages/AssistantView';
 import CareerView from './pages/CareerView';
 import DocumentsView from './pages/DocumentsView';
@@ -130,6 +131,7 @@ function JarvisWorkspace() {
           {activeSection === 'home' && (
             <HomeView user={user} onNavigate={setActiveSection} />
           )}
+          {activeSection === 'agents' && <AgentsView />}
           {activeSection === 'assistant' && (
             <AssistantView
               user={user}

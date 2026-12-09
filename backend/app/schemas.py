@@ -401,6 +401,154 @@ class LocationResponse(BaseModel):
     updated_at: datetime
 
 
+# ==========================================
+# Multi-Agent System Schemas
+# ==========================================
+class AgentControlRequest(BaseModel):
+    action: Literal["activate", "deactivate", "pause", "resume"]
+
+
+class AgentSubtaskSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    run_id: int
+    step_index: int
+    agent_id: str
+    title: str
+    instructions: str
+    depends_on_step: Optional[int] = None
+    status: str
+    output_text: Optional[str] = None
+    artifacts_json: Optional[Dict[str, Any]] = None
+    error_log: Optional[str] = None
+    attempt_count: int
+    requires_approval: bool
+    approval_granted: bool
+    created_at: datetime
+    completed_at: Optional[datetime] = None
+
+
+class AgentMessageResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    run_id: int
+    from_agent_id: str
+    to_agent_id: str
+    message_type: str
+    content: str
+    payload_json: Optional[Dict[str, Any]] = None
+    created_at: datetime
+
+
+class AgentConfigResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    agent_id: str
+    name: str
+    description: str
+    responsibilities: List[str]
+    system_instructions: str
+    available_tools: List[str]
+    status: str
+    execution_state: str
+    last_error: Optional[str] = None
+    tasks_completed: int
+    tasks_failed: int
+    updated_at: datetime
+    recent_subtasks: List[AgentSubtaskSummary] = []
+
+
+class AgentRunCreateRequest(BaseModel):
+    goal: str = Field(..., min_length=3, max_length=4000)
+    run_in_background: bool = True
+    max_retries: int = Field(default=2, ge=0, le=3)
+    dataset_id: Optional[int] = None
+    scheduled_for: Optional[datetime] = None
+    cron_expression: Optional[str] = Field(default=None, max_length=64)
+
+
+class AgentRunApprovalRequest(BaseModel):
+    approve: bool
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class AgentRunResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    goal: str
+    status: str
+    plan_json: Optional[List[Dict[str, Any]]] = None
+    final_report: Optional[str] = None
+    error_message: Optional[str] = None
+    retry_count: int
+    max_retries: int
+    approval_reason: Optional[str] = None
+    scheduled_for: Optional[datetime] = None
+    cron_expression: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: Optional[datetime] = None
+
+
+class AgentRunDetailResponse(AgentRunResponse):
+    subtasks: List[AgentSubtaskSummary] = []
+    messages: List[AgentMessageResponse] = []
+
+
+class DatasetResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    filename: str
+    row_count: int
+    columns_json: List[str]
+    summary_stats_json: Dict[str, Any]
+    chart_data_json: List[Dict[str, Any]]
+    cleaned_preview_json: List[Dict[str, Any]]
+    report_text: Optional[str] = None
+    created_at: datetime
+
+
+class AutomationWorkflowCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=160)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    action_type: Literal[
+        "daily_briefing",
+        "task_summary",
+        "research_digest",
+        "approved_webhook",
+    ]
+    config_json: Optional[Dict[str, Any]] = None
+    schedule_cron: Optional[str] = Field(default=None, max_length=64)
+    requires_approval: bool = True
+
+
+class AutomationWorkflowRunRequest(BaseModel):
+    approve_execution: bool = False
+
+
+class AutomationWorkflowResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: Optional[str] = None
+    action_type: str
+    config_json: Optional[Dict[str, Any]] = None
+    schedule_cron: Optional[str] = None
+    is_enabled: bool
+    requires_approval: bool
+    last_run_at: Optional[datetime] = None
+    last_status: Optional[str] = None
+    last_output: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
 class ReverseGeocodeRequest(BaseModel):
     latitude: float = Field(..., ge=-90.0, le=90.0)
     longitude: float = Field(..., ge=-180.0, le=180.0)
@@ -456,6 +604,154 @@ class EmergencyContactResponse(BaseModel):
     phone_number: str
     is_primary: bool
     notes: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+# ==========================================
+# Multi-Agent System Schemas
+# ==========================================
+class AgentControlRequest(BaseModel):
+    action: Literal["activate", "deactivate", "pause", "resume"]
+
+
+class AgentSubtaskSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    run_id: int
+    step_index: int
+    agent_id: str
+    title: str
+    instructions: str
+    depends_on_step: Optional[int] = None
+    status: str
+    output_text: Optional[str] = None
+    artifacts_json: Optional[Dict[str, Any]] = None
+    error_log: Optional[str] = None
+    attempt_count: int
+    requires_approval: bool
+    approval_granted: bool
+    created_at: datetime
+    completed_at: Optional[datetime] = None
+
+
+class AgentMessageResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    run_id: int
+    from_agent_id: str
+    to_agent_id: str
+    message_type: str
+    content: str
+    payload_json: Optional[Dict[str, Any]] = None
+    created_at: datetime
+
+
+class AgentConfigResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    agent_id: str
+    name: str
+    description: str
+    responsibilities: List[str]
+    system_instructions: str
+    available_tools: List[str]
+    status: str
+    execution_state: str
+    last_error: Optional[str] = None
+    tasks_completed: int
+    tasks_failed: int
+    updated_at: datetime
+    recent_subtasks: List[AgentSubtaskSummary] = []
+
+
+class AgentRunCreateRequest(BaseModel):
+    goal: str = Field(..., min_length=3, max_length=4000)
+    run_in_background: bool = True
+    max_retries: int = Field(default=2, ge=0, le=3)
+    dataset_id: Optional[int] = None
+    scheduled_for: Optional[datetime] = None
+    cron_expression: Optional[str] = Field(default=None, max_length=64)
+
+
+class AgentRunApprovalRequest(BaseModel):
+    approve: bool
+    note: Optional[str] = Field(default=None, max_length=500)
+
+
+class AgentRunResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    goal: str
+    status: str
+    plan_json: Optional[List[Dict[str, Any]]] = None
+    final_report: Optional[str] = None
+    error_message: Optional[str] = None
+    retry_count: int
+    max_retries: int
+    approval_reason: Optional[str] = None
+    scheduled_for: Optional[datetime] = None
+    cron_expression: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: Optional[datetime] = None
+
+
+class AgentRunDetailResponse(AgentRunResponse):
+    subtasks: List[AgentSubtaskSummary] = []
+    messages: List[AgentMessageResponse] = []
+
+
+class DatasetResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    filename: str
+    row_count: int
+    columns_json: List[str]
+    summary_stats_json: Dict[str, Any]
+    chart_data_json: List[Dict[str, Any]]
+    cleaned_preview_json: List[Dict[str, Any]]
+    report_text: Optional[str] = None
+    created_at: datetime
+
+
+class AutomationWorkflowCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=160)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    action_type: Literal[
+        "daily_briefing",
+        "task_summary",
+        "research_digest",
+        "approved_webhook",
+    ]
+    config_json: Optional[Dict[str, Any]] = None
+    schedule_cron: Optional[str] = Field(default=None, max_length=64)
+    requires_approval: bool = True
+
+
+class AutomationWorkflowRunRequest(BaseModel):
+    approve_execution: bool = False
+
+
+class AutomationWorkflowResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: Optional[str] = None
+    action_type: str
+    config_json: Optional[Dict[str, Any]] = None
+    schedule_cron: Optional[str] = None
+    is_enabled: bool
+    requires_approval: bool
+    last_run_at: Optional[datetime] = None
+    last_status: Optional[str] = None
+    last_output: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

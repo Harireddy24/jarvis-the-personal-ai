@@ -17,6 +17,7 @@ import {
 
 export const NAV_ITEMS = [
   { id: 'home', label: 'Home', icon: Home },
+  { id: 'agents', label: 'Multi-Agent Hub', icon: Cpu },
   { id: 'assistant', label: 'AI Assistant', icon: Bot },
   { id: 'voice', label: 'Voice Commands', icon: Mic },
   { id: 'research', label: 'Web Research', icon: Globe },
