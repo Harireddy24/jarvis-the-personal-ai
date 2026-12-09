@@ -1,0 +1,489 @@
+"""Pydantic v2 request and response schemas."""
+
+from datetime import datetime
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+
+# ==========================================
+# Auth & User Schemas
+# ==========================================
+class VoicePreferences(BaseModel):
+    auto_speak: bool = True
+    rate: float = Field(default=1.0, ge=0.5, le=2.0)
+    pitch: float = Field(default=1.0, ge=0.5, le=2.0)
+    voice_name: str = ""
+    language: str = Field(default="en-US", max_length=20)
+
+
+class UserRegister(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=1, max_length=128)
+    remember_me: bool = True
+
+
+class GoogleLoginRequest(BaseModel):
+    credential: str = Field(..., min_length=20)
+    remember_me: bool = True
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ForgotPasswordResponse(BaseModel):
+    message: str
+    email_sent: bool = False
+
+
+class ResetPasswordRequest(BaseModel):
+    email: Optional[EmailStr] = None
+    token: Optional[str] = Field(default=None, min_length=6, max_length=256)
+    verification_code: Optional[str] = Field(default=None, min_length=6, max_length=12)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class ChangePasswordSendCodeResponse(BaseModel):
+    message: str
+    email_sent: bool = False
+
+
+class ChangePasswordRequest(BaseModel):
+    verification_code: str = Field(..., min_length=6, max_length=12)
+    current_password: Optional[str] = Field(default=None, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class EmailOtpSendRequest(BaseModel):
+    email: EmailStr
+
+
+class EmailOtpSendResponse(BaseModel):
+    message: str
+    email_sent: bool = False
+
+
+class EmailOtpVerifyRequest(BaseModel):
+    email: EmailStr
+    verification_code: str = Field(..., min_length=6, max_length=12)
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    remember_me: bool = True
+
+
+class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    full_name: str
+    email: EmailStr
+    auth_provider: str = "local"
+    avatar_url: Optional[str] = None
+    is_active: bool
+    voice_preferences: Optional[Dict[str, Any]] = None
+    created_at: datetime
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse
+
+
+class UserPreferencesUpdate(BaseModel):
+    full_name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    voice_preferences: Optional[VoicePreferences] = None
+
+
+# ==========================================
+# Chat & Conversation Schemas
+# ==========================================
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=8000)
+    conversation_id: Optional[int] = None
+    use_web_search: bool = False
+    speak_mode: bool = False
+    document_id: Optional[int] = None
+    language: Optional[str] = Field(default=None, max_length=20)
+
+
+class SearchSource(BaseModel):
+    title: str
+    url: str
+    snippet: str
+    score: Optional[float] = None
+
+
+class MemoryProposal(BaseModel):
+    category: Literal["preference", "fact", "workflow", "context"] = "preference"
+    content: str
+    is_sensitive: bool = False
+    reason: str = ""
+
+
+class TaskProposal(BaseModel):
+    title: str
+    description: Optional[str] = None
+    due_date: Optional[datetime] = None
+    priority: Literal["low", "medium", "high"] = "medium"
+
+
+class MessageResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    conversation_id: int
+    role: str
+    content: str
+    sources: Optional[List[Dict[str, Any]]] = None
+    created_at: datetime
+
+
+class ConversationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    message_count: Optional[int] = None
+
+
+class ConversationDetailResponse(ConversationResponse):
+    messages: List[MessageResponse] = []
+
+
+class ChatResponse(BaseModel):
+    conversation_id: int
+    conversation_title: str
+    user_message: MessageResponse
+    assistant_message: MessageResponse
+    sources: List[SearchSource] = []
+    verified_facts: List[str] = []
+    ai_conclusions: str = ""
+    follow_up_suggestions: List[str] = []
+    memory_proposal: Optional[MemoryProposal] = None
+    task_proposal: Optional[TaskProposal] = None
+
+
+# ==========================================
+# Search / Research Schemas
+# ==========================================
+class WebSearchRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=1000)
+    search_depth: Literal["basic", "advanced"] = "basic"
+    max_results: int = Field(default=5, ge=1, le=10)
+
+
+class WebSearchResponse(BaseModel):
+    query: str
+    verified_sources: List[SearchSource]
+    verified_summary_points: List[str]
+    ai_analysis_and_conclusions: str
+    distinction_notice: str = (
+        "Verified source excerpts come directly from retrieved web pages; "
+        "AI Analysis & Conclusions are synthesized by the language model."
+    )
+
+
+# ==========================================
+# Memory Schemas
+# ==========================================
+class MemoryCreate(BaseModel):
+    category: Literal["preference", "fact", "workflow", "context"] = "preference"
+    content: str = Field(..., min_length=2, max_length=2000)
+    is_approved: bool = True
+    is_sensitive: bool = False
+    explicit_consent: bool = False
+
+
+class MemoryUpdate(BaseModel):
+    category: Optional[Literal["preference", "fact", "workflow", "context"]] = None
+    content: Optional[str] = Field(default=None, min_length=2, max_length=2000)
+    is_approved: Optional[bool] = None
+
+
+class MemoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    category: str
+    content: str
+    is_approved: bool
+    is_sensitive: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+# ==========================================
+# Task Schemas
+# ==========================================
+class TaskCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    due_date: Optional[datetime] = None
+    priority: Literal["low", "medium", "high"] = "medium"
+    created_via: Literal["text", "voice"] = "text"
+
+
+class TaskUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    description: Optional[str] = Field(default=None, max_length=2000)
+    due_date: Optional[datetime] = None
+    priority: Optional[Literal["low", "medium", "high"]] = None
+    is_completed: Optional[bool] = None
+
+
+class TaskResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    description: Optional[str]
+    due_date: Optional[datetime]
+    priority: str
+    is_completed: bool
+    created_via: str
+    created_at: datetime
+    updated_at: datetime
+
+
+# ==========================================
+# Document / PDF Schemas
+# ==========================================
+class DocumentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    original_filename: str
+    file_size_bytes: int
+    page_count: int
+    summary: Optional[str] = None
+    created_at: datetime
+
+
+class DocumentQuestionRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=2000)
+
+
+class DocumentPageCitation(BaseModel):
+    page: int
+    excerpt: str
+
+
+class DocumentAnswerResponse(BaseModel):
+    document_id: int
+    filename: str
+    question: str
+    answer: str
+    page_references: List[DocumentPageCitation]
+
+
+# ==========================================
+# Resume Analyser & Job Apply Schemas
+# ==========================================
+class ResumeAnalyzeRequest(BaseModel):
+    document_id: int
+    target_role: Optional[str] = Field(default=None, max_length=255)
+    job_description: Optional[str] = Field(default=None, max_length=8000)
+
+
+class ResumeAnalysisResponse(BaseModel):
+    id: int
+    document_id: int
+    filename: str
+    target_role: Optional[str] = None
+    ats_score: int
+    matched_skills: List[str]
+    missing_keywords: List[str]
+    strengths: List[str]
+    improvement_suggestions: List[str]
+    tailored_summary: str
+    recommended_roles: List[str]
+    created_at: datetime
+
+
+class JobSearchRequest(BaseModel):
+    role: str = Field(..., min_length=2, max_length=200)
+    location: Optional[str] = Field(default=None, max_length=120)
+    remote_only: bool = False
+    max_results: int = Field(default=6, ge=1, le=10)
+
+
+class JobListing(BaseModel):
+    title: str
+    url: str
+    snippet: str
+    source_domain: str
+
+
+class JobSearchResponse(BaseModel):
+    query: str
+    jobs: List[JobListing]
+
+
+class PrepareJobApplyRequest(BaseModel):
+    document_id: Optional[int] = None
+    job_title: str = Field(..., min_length=2, max_length=255)
+    company: str = Field(default="Employer", min_length=1, max_length=255)
+    job_url: Optional[str] = Field(default=None, max_length=1024)
+    location: Optional[str] = Field(default=None, max_length=255)
+    job_description: Optional[str] = Field(default=None, max_length=6000)
+
+
+class JobApplicationUpdate(BaseModel):
+    status: Optional[
+        Literal["ready_for_review", "applied", "interview", "offer", "rejected"]
+    ] = None
+    notes: Optional[str] = Field(default=None, max_length=2000)
+    cover_letter: Optional[str] = Field(default=None, max_length=8000)
+
+
+class JobApplicationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    document_id: Optional[int] = None
+    job_title: str
+    company: str
+    job_url: Optional[str] = None
+    location: Optional[str] = None
+    status: str
+    cover_letter: Optional[str] = None
+    tailored_highlights: Optional[List[str]] = None
+    notes: Optional[str] = None
+    applied_at: Optional[datetime] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+# ==========================================
+# Locations & Local Search Schemas
+# ==========================================
+class LocationCreate(BaseModel):
+    label: str = Field(..., min_length=1, max_length=80)
+    address: str = Field(..., min_length=2, max_length=512)
+    city: Optional[str] = Field(default=None, max_length=120)
+    country: Optional[str] = Field(default=None, max_length=120)
+    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
+    is_default: bool = False
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class LocationUpdate(BaseModel):
+    label: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    address: Optional[str] = Field(default=None, min_length=2, max_length=512)
+    city: Optional[str] = Field(default=None, max_length=120)
+    country: Optional[str] = Field(default=None, max_length=120)
+    is_default: Optional[bool] = None
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+
+class LocationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    label: str
+    address: str
+    city: Optional[str] = None
+    country: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    is_default: bool
+    notes: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReverseGeocodeRequest(BaseModel):
+    latitude: float = Field(..., ge=-90.0, le=90.0)
+    longitude: float = Field(..., ge=-180.0, le=180.0)
+
+
+class ReverseGeocodeResponse(BaseModel):
+    latitude: float
+    longitude: float
+    address: str
+    city: Optional[str] = None
+    country: Optional[str] = None
+
+
+class LocalSearchRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=500)
+    location_id: Optional[int] = None
+    area_override: Optional[str] = Field(default=None, max_length=255)
+
+
+class LocalSearchResponse(BaseModel):
+    resolved_location: str
+    query: str
+    maps_url: str
+    summary: str
+    sources: List[SearchSource]
+
+
+# ==========================================
+# Emergency Contacts Schemas
+# ==========================================
+class EmergencyContactCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    relationship_label: str = Field(default="Family", min_length=1, max_length=80)
+    phone_number: str = Field(..., min_length=3, max_length=32)
+    is_primary: bool = False
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class EmergencyContactUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    relationship_label: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    phone_number: Optional[str] = Field(default=None, min_length=3, max_length=32)
+    is_primary: Optional[bool] = None
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class EmergencyContactResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    relationship_label: str
+    phone_number: str
+    is_primary: bool
+    notes: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+# ==========================================
+# Voice Command Schemas
+# ==========================================
+class VoiceCommandRequest(BaseModel):
+    transcript: str = Field(..., min_length=1, max_length=4000)
+    conversation_id: Optional[int] = None
+    language: Optional[str] = Field(default=None, max_length=20)
+
+
+class VoiceCommandResponse(BaseModel):
+    transcript: str
+    language: str = "en-US"
+    detected_intent: Literal[
+        "chat",
+        "web_search",
+        "create_task_proposal",
+        "list_tasks",
+        "save_memory_proposal",
+        "emergency_call_proposal",
+        "navigate",
+    ]
+    requires_confirmation: bool
+    confirmation_prompt: Optional[str] = None
+    proposed_action: Optional[Dict[str, Any]] = None
+    spoken_response: str
+    conversation_id: Optional[int] = None
+    sources: List[SearchSource] = []
