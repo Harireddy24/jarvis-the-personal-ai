@@ -2,6 +2,8 @@
 
 A full-stack, production-ready AI Personal Assistant inspired by JARVIS, built with **React + Vite + Tailwind CSS**, **FastAPI + SQLAlchemy**, **MySQL**, **OpenAI API**, **Tavily Search API**, **PyPDF**, and **Web Speech / SpeechSynthesis APIs**.
 
+> See [USER_MANUAL.md](./USER_MANUAL.md) for the complete end-user guide covering all dashboard modules, multi-agent workflows, voice languages, and troubleshooting.
+
 ---
 
 ## Folder Structure
