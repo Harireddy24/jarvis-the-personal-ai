@@ -117,7 +117,11 @@ def health_check():
     tavily_ok = bool(
         settings.TAVILY_API_KEY and not settings.TAVILY_API_KEY.startswith("tvly-your-")
     )
-    smtp_ok = bool(settings.SMTP_HOST.strip())
+    smtp_ok = bool(
+        settings.SMTP_HOST.strip()
+        and settings.SMTP_USER.strip()
+        and settings.SMTP_PASSWORD.replace(" ", "").strip()
+    )
 
     return {
         "status": "ok" if db_ok else "degraded",
