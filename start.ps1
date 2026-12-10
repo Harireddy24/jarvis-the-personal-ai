@@ -11,7 +11,7 @@ if (-not (Test-Path $UvicornExe)) {
 
 Write-Host "Starting JARVIS FastAPI backend on http://127.0.0.1:8000 ..." -ForegroundColor Cyan
 $backendProc = Start-Process -FilePath $UvicornExe `
-    -ArgumentList "app.main:app", "--reload", "--port", "8000" `
+    -ArgumentList "app.main:app", "--reload", "--host", "0.0.0.0", "--port", "8000" `
     -WorkingDirectory $BackendDir `
     -PassThru
 
