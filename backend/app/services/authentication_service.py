@@ -269,7 +269,7 @@ def _require_smtp_configured() -> None:
     if (
         not settings.SMTP_HOST.strip()
         or not settings.SMTP_USER.strip()
-        or not settings.SMTP_PASSWORD
+        or not settings.SMTP_PASSWORD.replace(" ", "").strip()
     ):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -325,7 +325,10 @@ def _send_reset_email(
             settings.SMTP_HOST.strip(), settings.SMTP_PORT, timeout=10
         ) as server:
             server.starttls()
-            server.login(settings.SMTP_USER.strip(), settings.SMTP_PASSWORD)
+            server.login(
+                settings.SMTP_USER.strip(),
+                settings.SMTP_PASSWORD.replace(" ", "").strip(),
+            )
             server.send_message(msg)
         logger.info("Sent %s verification email to %s", purpose.lower(), recipient_email)
         return True
