@@ -1,16 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   Compass,
+  Copy,
   ExternalLink,
   Loader2,
   MapPin,
   Navigation,
   Plus,
+  Radio,
   Search,
+  Share2,
   Star,
   Trash2,
 } from 'lucide-react';
 import ConfirmModal from '../components/ConfirmModal';
+import LiveMap from '../components/LiveMap';
 import { api } from '../services/api';
 
 const LOCAL_SUGGESTIONS = [
@@ -23,7 +28,7 @@ const LOCAL_SUGGESTIONS = [
 
 export default function LocationsView() {
   const [locations, setLocations] = useState([]);
-  const [label, setLabel] = useState('Home');
+  const [label, setLabel] = useState('Current Location');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
   const [country, setCountry] = useState('');
@@ -31,6 +36,15 @@ export default function LocationsView() {
   const [isDefault, setIsDefault] = useState(true);
   const [detectingGps, setDetectingGps] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Live Map & WatchPosition state
+  const [livePosition, setLivePosition] = useState(null);
+  const [liveTracking, setLiveTracking] = useState(false);
+  const [liveAddress, setLiveAddress] = useState('');
+  const [focusedLocation, setFocusedLocation] = useState(null);
+  const [copiedLiveLink, setCopiedLiveLink] = useState(false);
+  const watchIdRef = useRef(null);
+  const lastGeocodeAtRef = useRef(0);
 
   // Local Search state
   const [selectedLocId, setSelectedLocId] = useState('');
@@ -58,40 +72,125 @@ export default function LocationsView() {
 
   useEffect(() => {
     loadLocations();
+    return () => {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+    };
   }, []);
+
+  const applyResolvedPosition = async (pos, forceReverseGeocode = false) => {
+    const { latitude, longitude, accuracy, speed } = pos.coords;
+    const now = Date.now();
+
+    setLivePosition({
+      latitude,
+      longitude,
+      accuracy: accuracy ?? 30,
+      speed: speed ?? null,
+      updatedAt: new Date().toLocaleTimeString(),
+    });
+    setCoords({ latitude, longitude });
+
+    if (forceReverseGeocode || now - lastGeocodeAtRef.current > 15000) {
+      lastGeocodeAtRef.current = now;
+      try {
+        const geo = await api.reverseGeocode(latitude, longitude);
+        setLiveAddress(geo.address);
+        setAddress(geo.address);
+        setCity(geo.city || '');
+        setCountry(geo.country || '');
+      } catch {
+        const fallback = `Lat ${latitude.toFixed(5)}, Lon ${longitude.toFixed(5)}`;
+        setLiveAddress(fallback);
+        setAddress((prev) => prev || fallback);
+      }
+    }
+  };
 
   const handleDetectLocation = () => {
     setError('');
     setNotice('');
     if (!navigator.geolocation) {
-      setError('Geolocation is not supported by this browser. Enter your address manually.');
+      setError('Geolocation is not supported by this browser. Click on the map or enter your address manually.');
       return;
     }
     setDetectingGps(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        setCoords({ latitude, longitude });
-        try {
-          const geo = await api.reverseGeocode(latitude, longitude);
-          setAddress(geo.address);
-          setCity(geo.city || '');
-          setCountry(geo.country || '');
-          setLabel((prev) => prev || 'Current Location');
-          setNotice('Current GPS coordinates detected and resolved.');
-        } catch (err) {
-          setAddress(`Lat ${latitude.toFixed(5)}, Lon ${longitude.toFixed(5)}`);
-          setNotice(err.message || 'GPS coordinates captured.');
-        } finally {
-          setDetectingGps(false);
-        }
+        await applyResolvedPosition(pos, true);
+        setDetectingGps(false);
+        setNotice('Current GPS location detected and pinned on the map.');
       },
       (geoErr) => {
         setDetectingGps(false);
         setError(`Location permission error: ${geoErr.message}`);
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 12000 }
     );
+  };
+
+  const toggleLiveTracking = () => {
+    setError('');
+    setNotice('');
+    if (!navigator.geolocation) {
+      setError('Live GPS tracking is not supported by this browser.');
+      return;
+    }
+
+    if (liveTracking) {
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      setLiveTracking(false);
+      setNotice('Live GPS tracking paused.');
+      return;
+    }
+
+    const id = navigator.geolocation.watchPosition(
+      (pos) => {
+        applyResolvedPosition(pos, false);
+      },
+      (geoErr) => {
+        setError(`Live GPS error: ${geoErr.message}`);
+        setLiveTracking(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 }
+    );
+    watchIdRef.current = id;
+    setLiveTracking(true);
+    setNotice('Live GPS tracking started — map updates automatically as you move.');
+  };
+
+  const handlePickMapPoint = async (lat, lng) => {
+    setError('');
+    setLivePosition({
+      latitude: lat,
+      longitude: lng,
+      accuracy: 25,
+      speed: null,
+      updatedAt: new Date().toLocaleTimeString(),
+    });
+    setCoords({ latitude: lat, longitude: lng });
+    try {
+      const geo = await api.reverseGeocode(lat, lng);
+      setLiveAddress(geo.address);
+      setAddress(geo.address);
+      setCity(geo.city || '');
+      setCountry(geo.country || '');
+      setNotice('Map point selected and address resolved.');
+    } catch {
+      setAddress(`Lat ${lat.toFixed(5)}, Lon ${lng.toFixed(5)}`);
+    }
+  };
+
+  const handleCopyLiveLink = () => {
+    if (!livePosition) return;
+    const url = `https://www.google.com/maps?q=${livePosition.latitude},${livePosition.longitude}`;
+    navigator.clipboard?.writeText(url);
+    setCopiedLiveLink(true);
+    setTimeout(() => setCopiedLiveLink(false), 1800);
   };
 
   const handleSaveLocation = async (e) => {
@@ -112,10 +211,7 @@ export default function LocationsView() {
       });
       await loadLocations();
       setSelectedLocId(String(created.id));
-      setAddress('');
-      setCity('');
-      setCountry('');
-      setCoords({ latitude: null, longitude: null });
+      setFocusedLocation(created);
       setNotice(`Saved "${created.label}" to your locations.`);
     } catch (err) {
       setError(err.message);
@@ -158,6 +254,8 @@ export default function LocationsView() {
         query: q,
         location_id: selectedLocId ? Number(selectedLocId) : null,
         area_override: areaOverride.trim() || null,
+        latitude: livePosition?.latitude ?? null,
+        longitude: livePosition?.longitude ?? null,
       });
       setSearchResult(res);
     } catch (err) {
@@ -167,8 +265,13 @@ export default function LocationsView() {
     }
   };
 
+  const liveMapsUrl = livePosition
+    ? `https://www.google.com/maps?q=${livePosition.latitude},${livePosition.longitude}`
+    : null;
+
   return (
     <div className="space-y-6">
+      {/* Header + Controls */}
       <div className="jarvis-card flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600/25 to-cyan-400/25 text-cyan-300">
@@ -176,27 +279,42 @@ export default function LocationsView() {
           </div>
           <div>
             <h2 className="text-xl font-bold text-white">
-              Locations &amp; Local Assistant
+              Live Location Map &amp; Local Assistant
             </h2>
             <p className="text-xs text-slate-400">
-              Save personal places (Home, Work), detect GPS coordinates with consent, and search nearby places, weather, or directions.
+              Detect your current GPS position, track live movement on an interactive map, save places, and search nearby.
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleDetectLocation}
-          disabled={detectingGps}
-          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 py-2.5 text-sm font-semibold text-white shadow-cyanGlow transition hover:brightness-110 disabled:opacity-50"
-        >
-          {detectingGps ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Navigation className="h-4 w-4" />
-          )}
-          <span>{detectingGps ? 'Detecting GPS...' : 'Detect My Current Location'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleDetectLocation}
+            disabled={detectingGps}
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-4 py-2.5 text-sm font-semibold text-white shadow-cyanGlow transition hover:brightness-110 disabled:opacity-50"
+          >
+            {detectingGps ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Navigation className="h-4 w-4" />
+            )}
+            <span>{detectingGps ? 'Detecting GPS...' : 'Current Location'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleLiveTracking}
+            className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
+              liveTracking
+                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 shadow-cyanGlow'
+                : 'border-cyan-500/35 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
+            }`}
+          >
+            <Radio className={`h-4 w-4 ${liveTracking ? 'animate-pulse text-emerald-300' : ''}`} />
+            <span>{liveTracking ? 'Live Tracking: ON' : 'Start Live Tracking'}</span>
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -211,6 +329,85 @@ export default function LocationsView() {
         </div>
       )}
 
+      {/* Interactive Live Map + Telemetry */}
+      <div className="jarvis-card space-y-4 rounded-3xl p-5">
+        <LiveMap
+          livePosition={livePosition}
+          savedLocations={locations}
+          focusedLocation={focusedLocation}
+          liveTracking={liveTracking}
+          onPickPoint={handlePickMapPoint}
+        />
+
+        {livePosition && (
+          <div className="grid grid-cols-1 gap-3 rounded-2xl border border-cyan-500/25 bg-slate-950/70 p-4 md:grid-cols-12 md:items-center">
+            <div className="space-y-1 md:col-span-7">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
+                Active Coordinates • Updated {livePosition.updatedAt}
+              </p>
+              <p className="font-mono text-sm text-white">
+                {livePosition.latitude.toFixed(6)}, {livePosition.longitude.toFixed(6)}{' '}
+                <span className="text-xs text-slate-400">
+                  (Accuracy ±{Math.round(livePosition.accuracy)}m
+                  {livePosition.speed !== null && livePosition.speed > 0
+                    ? ` • ${(livePosition.speed * 3.6).toFixed(1)} km/h`
+                    : ''}
+                  )
+                </span>
+              </p>
+              {liveAddress && (
+                <p className="text-xs text-slate-300">{liveAddress}</p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2 md:col-span-5 md:justify-end">
+              <button
+                type="button"
+                onClick={handleCopyLiveLink}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
+              >
+                {copiedLiveLink ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Link Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy Live Pin</span>
+                  </>
+                )}
+              </button>
+
+              {liveMapsUrl && (
+                <>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      `My current live location: ${liveMapsUrl}`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>Share WhatsApp</span>
+                  </a>
+                  <a
+                    href={liveMapsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-200 hover:border-cyan-400"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-cyan-400" />
+                    <span>Google Maps</span>
+                  </a>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Save & Manage Places */}
         <div className="space-y-6 lg:col-span-5">
@@ -218,7 +415,7 @@ export default function LocationsView() {
             onSubmit={handleSaveLocation}
             className="jarvis-card space-y-3.5 rounded-2xl p-5"
           >
-            <h3 className="font-semibold text-white">Save a Location</h3>
+            <h3 className="font-semibold text-white">Save Location</h3>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -228,7 +425,7 @@ export default function LocationsView() {
                   required
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  placeholder="Home / Office / Gym"
+                  placeholder="Home / Office / Current"
                   className="w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
                 />
               </div>
@@ -253,7 +450,7 @@ export default function LocationsView() {
                 required
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Street, neighborhood, or landmark"
+                placeholder="Detect GPS, click the map, or type address"
                 className="w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2 text-sm text-white focus:border-cyan-400 focus:outline-none"
               />
             </div>
@@ -295,17 +492,18 @@ export default function LocationsView() {
             </h3>
             {locations.length === 0 ? (
               <p className="text-xs text-slate-400">
-                No saved locations yet. Detect your GPS location or add one above.
+                No saved locations yet. Detect your GPS location or click on the map above.
               </p>
             ) : (
               <div className="space-y-2.5">
                 {locations.map((loc) => (
                   <div
                     key={loc.id}
-                    className={`rounded-xl border p-3.5 ${
+                    onClick={() => setFocusedLocation(loc)}
+                    className={`cursor-pointer rounded-xl border p-3.5 transition ${
                       loc.is_default
                         ? 'border-cyan-400/45 bg-cyan-500/10'
-                        : 'border-slate-800 bg-slate-950/70'
+                        : 'border-slate-800 bg-slate-950/70 hover:border-cyan-500/35'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -328,7 +526,10 @@ export default function LocationsView() {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1">
+                      <div
+                        className="flex items-center gap-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         {!loc.is_default && (
                           <button
                             onClick={() => handleSetDefault(loc.id)}
@@ -390,7 +591,11 @@ export default function LocationsView() {
                   onChange={(e) => setSelectedLocId(e.target.value)}
                   className="rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2.5 text-sm text-slate-200 focus:border-cyan-400 focus:outline-none"
                 >
-                  <option value="">-- Use Default Saved Place --</option>
+                  <option value="">
+                    {livePosition
+                      ? 'Use Live GPS / Default Place'
+                      : '-- Use Default Saved Place --'}
+                  </option>
                   {locations.map((loc) => (
                     <option key={loc.id} value={loc.id}>
                       {loc.label}: {loc.city || loc.address}

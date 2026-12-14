@@ -114,6 +114,10 @@ def update_location(
         loc.city = payload.city.strip() or None
     if payload.country is not None:
         loc.country = payload.country.strip() or None
+    if payload.latitude is not None:
+        loc.latitude = payload.latitude
+    if payload.longitude is not None:
+        loc.longitude = payload.longitude
     if payload.is_default is not None:
         loc.is_default = payload.is_default
     if payload.notes is not None:
@@ -204,6 +208,12 @@ def search_local_area(
             )
         resolved_loc = ", ".join(
             part for part in [loc.address, loc.city, loc.country] if part
+        )
+
+    if not resolved_loc and payload.latitude is not None and payload.longitude is not None:
+        geo = reverse_geocode_coords(payload.latitude, payload.longitude)
+        resolved_loc = ", ".join(
+            part for part in [geo.city or geo.address, geo.country] if part
         )
 
     if not resolved_loc:

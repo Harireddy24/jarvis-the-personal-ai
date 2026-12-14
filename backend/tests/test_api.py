@@ -794,6 +794,34 @@ def test_locations_and_local_search(client: TestClient):
         assert "google.com/maps/search" in data["maps_url"]
         assert len(data["sources"]) == 1
 
+    # Local search using live GPS coordinates directly (without location_id/area_override)
+    with (
+        patch(
+            "app.services.location_service.reverse_geocode_coords",
+            return_value=type(
+                "Geo",
+                (),
+                {"address": "HITEC City, Hyderabad", "city": "Hyderabad", "country": "India"},
+            )(),
+        ),
+        patch("app.services.location_service.search_web", return_value=mock_local_sources),
+        patch(
+            "app.services.location_service.generate_chat_completion",
+            return_value="Nearby pharmacies in Hyderabad [1].",
+        ),
+    ):
+        gps_search = client.post(
+            "/api/locations/local-search",
+            headers=headers,
+            json={
+                "query": "Nearby pharmacies",
+                "latitude": 17.4435,
+                "longitude": 78.3772,
+            },
+        )
+        assert gps_search.status_code == 200
+        assert "Hyderabad" in gps_search.json()["resolved_location"]
+
     # Delete location
     assert client.delete(f"/api/locations/{home_id}", headers=headers).status_code == 204
 

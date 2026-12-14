@@ -381,6 +381,8 @@ class LocationUpdate(BaseModel):
     address: Optional[str] = Field(default=None, min_length=2, max_length=512)
     city: Optional[str] = Field(default=None, max_length=120)
     country: Optional[str] = Field(default=None, max_length=120)
+    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
     is_default: Optional[bool] = None
     notes: Optional[str] = Field(default=None, max_length=1000)
 
@@ -566,6 +568,8 @@ class LocalSearchRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=500)
     location_id: Optional[int] = None
     area_override: Optional[str] = Field(default=None, max_length=255)
+    latitude: Optional[float] = Field(default=None, ge=-90.0, le=90.0)
+    longitude: Optional[float] = Field(default=None, ge=-180.0, le=180.0)
 
 
 class LocalSearchResponse(BaseModel):
