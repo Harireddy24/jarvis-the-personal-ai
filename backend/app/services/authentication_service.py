@@ -3,9 +3,10 @@
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 import hashlib
+import math
 import secrets
 import smtplib
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 import bcrypt
 import jwt
@@ -650,3 +651,153 @@ def verify_email_login_otp(
     db.refresh(user)
     logger.info("Provisioned new user id=%s via direct email OTP", user.id)
     return user
+
+
+# ==========================================
+# Face Recognition Biometric Authentication
+# ==========================================
+FACE_DESCRIPTOR_DIM = 128
+FACE_MATCH_THRESHOLD = 0.48
+
+
+def _normalize_face_descriptor(raw: List[float]) -> List[float]:
+    """Validate finite 128-D face vector and L2-normalize for consistent matching."""
+    if not isinstance(raw, list) or len(raw) != FACE_DESCRIPTOR_DIM:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Face descriptor must contain exactly {FACE_DESCRIPTOR_DIM} values.",
+        )
+    cleaned: List[float] = []
+    for val in raw:
+        fval = float(val)
+        if not math.isfinite(fval):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Face descriptor contains non-finite values.",
+            )
+        cleaned.append(fval)
+
+    norm = math.sqrt(sum(v * v for v in cleaned))
+    if norm < 1e-6:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid blank face descriptor captured. Please retry in good lighting.",
+        )
+    return [round(v / norm, 6) for v in cleaned]
+
+
+def _euclidean_distance(vec_a: List[float], vec_b: List[float]) -> float:
+    return math.sqrt(sum((a - b) ** 2 for a, b in zip(vec_a, vec_b)))
+
+
+def enroll_user_face(
+    db: Session,
+    user: User,
+    descriptors: List[List[float]],
+) -> User:
+    """Compute a normalized centroid face descriptor from captured samples and save it."""
+    if not descriptors:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one face scan sample is required.",
+        )
+
+    normalized_samples = [_normalize_face_descriptor(sample) for sample in descriptors]
+    averaged = [
+        sum(sample[i] for sample in normalized_samples) / len(normalized_samples)
+        for i in range(FACE_DESCRIPTOR_DIM)
+    ]
+    centroid = _normalize_face_descriptor(averaged)
+
+    # Verify captured frames actually come from the same face (anti-glitch guard)
+    for sample in normalized_samples:
+        if _euclidean_distance(sample, centroid) > 0.35:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Face captures were inconsistent. Keep your face steady and well-lit, then try again.",
+            )
+
+    user.face_descriptor = centroid
+    user.face_enabled = True
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    logger.info("Enrolled Face ID for user id=%s", user.id)
+    return user
+
+
+def disable_user_face(db: Session, user: User) -> User:
+    """Remove stored biometric face descriptor for a user."""
+    user.face_descriptor = None
+    user.face_enabled = False
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    logger.info("Disabled Face ID for user id=%s", user.id)
+    return user
+
+
+def authenticate_with_face(
+    db: Session,
+    descriptor: List[float],
+    email: Optional[str] = None,
+) -> User:
+    """Match a live 128-D face descriptor against enrolled user(s)."""
+    probe = _normalize_face_descriptor(descriptor)
+
+    if email:
+        normalized_email = email.strip().lower()
+        user = db.query(User).filter(User.email == normalized_email).first()
+        if not user or not user.face_enabled or not user.face_descriptor:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Face ID is not enrolled for this email yet. Sign in once and enroll Face ID in Settings.",
+            )
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Account is deactivated.",
+            )
+        stored = _normalize_face_descriptor(user.face_descriptor)
+        dist = _euclidean_distance(probe, stored)
+        if dist > FACE_MATCH_THRESHOLD:
+            logger.warning("Face login mismatch for user id=%s dist=%.3f", user.id, dist)
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Face did not match this account. Ensure good lighting and look directly at the camera.",
+            )
+        logger.info("Authenticated user id=%s via Face ID (dist=%.3f)", user.id, dist)
+        return user
+
+    candidates = (
+        db.query(User)
+        .filter(User.is_active.is_(True), User.face_enabled.is_(True))
+        .all()
+    )
+    enrolled = [c for c in candidates if isinstance(c.face_descriptor, list) and len(c.face_descriptor) == FACE_DESCRIPTOR_DIM]
+    if not enrolled:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account has Face ID enrolled yet. Sign in first and enable Face ID in Settings.",
+        )
+
+    scored = sorted(
+        ((_euclidean_distance(probe, _normalize_face_descriptor(u.face_descriptor)), u) for u in enrolled),
+        key=lambda item: item[0],
+    )
+    best_dist, best_user = scored[0]
+    if best_dist > FACE_MATCH_THRESHOLD:
+        logger.warning("Face login unmatched across %d accounts (best_dist=%.3f)", len(scored), best_dist)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Face not recognized. Ensure good lighting, center your face, or enter your email.",
+        )
+
+    if len(scored) > 1 and (scored[1][0] - best_dist) < 0.05 and scored[1][0] <= FACE_MATCH_THRESHOLD:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Multiple similar faces matched. Enter your email address first and scan your face.",
+        )
+
+    logger.info("Authenticated user id=%s via Face ID (dist=%.3f)", best_user.id, best_dist)
+    return best_user

@@ -1103,3 +1103,54 @@ def test_multi_agent_system_delegation_approval_data_and_automation(client: Test
         )
         assert rejected.status_code == 200
         assert rejected.json()["status"] == "cancelled"
+
+
+def test_face_recognition_enroll_login_and_disable(client: TestClient):
+    headers = register_and_get_headers(client, "faceuser@stark.dev")
+
+    base_vec = [0.05 if i % 2 == 0 else -0.05 for i in range(128)]
+    sample_2 = [v + (0.002 if idx % 3 == 0 else -0.001) for idx, v in enumerate(base_vec)]
+    sample_3 = [v + (-0.002 if idx % 5 == 0 else 0.001) for idx, v in enumerate(base_vec)]
+
+    # 1. Enroll Face ID
+    enroll = client.post(
+        "/api/auth/face/enroll",
+        headers=headers,
+        json={"descriptors": [base_vec, sample_2, sample_3]},
+    )
+    assert enroll.status_code == 200, enroll.text
+    assert enroll.json()["face_enabled"] is True
+
+    # 2. Match without email (auto-identify) and with email
+    match_auto = client.post(
+        "/api/auth/face/login",
+        json={"descriptor": sample_2, "remember_me": True},
+    )
+    assert match_auto.status_code == 200, match_auto.text
+    assert match_auto.json()["user"]["email"] == "faceuser@stark.dev"
+    assert match_auto.json()["access_token"]
+
+    match_email = client.post(
+        "/api/auth/face/login",
+        json={"email": "faceuser@stark.dev", "descriptor": base_vec},
+    )
+    assert match_email.status_code == 200, match_email.text
+
+    # 3. Stranger face vector rejected with 401
+    stranger_vec = [-v for v in base_vec]
+    rejected = client.post(
+        "/api/auth/face/login",
+        json={"descriptor": stranger_vec},
+    )
+    assert rejected.status_code == 401
+
+    # 4. Disable Face ID and confirm login fails cleanly
+    removed = client.delete("/api/auth/face", headers=headers)
+    assert removed.status_code == 200
+    assert removed.json()["face_enabled"] is False
+
+    after_remove = client.post(
+        "/api/auth/face/login",
+        json={"email": "faceuser@stark.dev", "descriptor": base_vec},
+    )
+    assert after_remove.status_code == 404

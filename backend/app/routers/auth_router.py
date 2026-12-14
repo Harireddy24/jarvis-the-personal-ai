@@ -12,6 +12,9 @@ from app.schemas import (
     EmailOtpSendRequest,
     EmailOtpSendResponse,
     EmailOtpVerifyRequest,
+    FaceEnrollRequest,
+    FaceLoginRequest,
+    FaceStatusResponse,
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     GoogleLoginRequest,
@@ -27,6 +30,9 @@ from app.services.authentication_service import (
     authenticate_with_google,
     change_password_with_code,
     create_access_token,
+    disable_user_face,
+    enroll_user_face,
+    authenticate_with_face,
     get_current_user,
     register_user,
     request_password_reset,
@@ -161,3 +167,37 @@ def update_preferences(
     current_user: User = Depends(get_current_user),
 ):
     return update_user_preferences(db, current_user, payload)
+
+
+@router.post("/face/enroll", response_model=UserResponse)
+def enroll_face_id(
+    payload: FaceEnrollRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Enroll or update the signed-in user's 128-D Face ID descriptor."""
+    return enroll_user_face(db, current_user, payload.descriptors)
+
+
+@router.delete("/face", response_model=FaceStatusResponse)
+def remove_face_id(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Disable and remove Face ID biometric login for the current user."""
+    disable_user_face(db, current_user)
+    return FaceStatusResponse(
+        face_enabled=False,
+        message="Face ID recognition disabled and biometric profile deleted.",
+    )
+
+
+@router.post("/face/login", response_model=TokenResponse)
+def face_id_login(
+    payload: FaceLoginRequest,
+    db: Session = Depends(get_db),
+):
+    """Authenticate an enrolled user using live 128-D facial recognition."""
+    user = authenticate_with_face(db, payload.descriptor, email=payload.email)
+    token = create_access_token(user.id, user.email, remember_me=payload.remember_me)
+    return TokenResponse(access_token=token, user=UserResponse.model_validate(user))

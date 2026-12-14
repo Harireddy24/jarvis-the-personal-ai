@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -9,9 +9,11 @@ import {
   KeyRound,
   Lock,
   Mail,
+  ScanFace,
   ShieldCheck,
   User,
 } from 'lucide-react';
+import FaceScannerModal from './FaceScannerModal';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 
@@ -41,7 +43,7 @@ function GoogleGlyph() {
 }
 
 export default function AuthPage() {
-  const { login, register, loginWithGoogle, loginWithEmailOtp } = useAuth();
+  const { login, register, loginWithGoogle, loginWithEmailOtp, loginWithFace } = useAuth();
   const [mode, setMode] = useState('login'); // 'login' | 'register' | 'forgot' | 'reset' | 'otp'
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState(
@@ -58,6 +60,7 @@ export default function AuthPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [backendWarning, setBackendWarning] = useState('');
+  const [showFaceScanner, setShowFaceScanner] = useState(false);
   const [googleClientId, setGoogleClientId] = useState(
     (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
   );
@@ -231,6 +234,18 @@ export default function AuthPage() {
     }
   };
 
+  const handleFaceLoginSuccess = useCallback(
+    async (descriptor) => {
+      const targetEmail = email.trim() || null;
+      const loggedUser = await loginWithFace(descriptor, targetEmail, rememberMe);
+      if (rememberMe && loggedUser?.email) {
+        localStorage.setItem(REMEMBERED_EMAIL_KEY, loggedUser.email);
+      }
+      setShowFaceScanner(false);
+    },
+    [email, rememberMe, loginWithFace]
+  );
+
   const googleEnabled =
     Boolean(googleClientId) &&
     !googleClientId.startsWith('your-google-client-id');
@@ -369,6 +384,19 @@ export default function AuthPage() {
             >
               <Mail className="h-3.5 w-3.5" />
               <span>Direct Sign-In with Gmail / Email Code (No Password)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setNotice('');
+                setShowFaceScanner(true);
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 py-2 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/20"
+            >
+              <ScanFace className="h-4 w-4 text-emerald-300" />
+              <span>Sign In with Face Recognition (Face ID)</span>
             </button>
 
             <div className="pt-2 flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-500">
@@ -607,9 +635,18 @@ export default function AuthPage() {
 
         <div className="mt-5 flex items-center justify-center gap-2 text-xs text-slate-500">
           <ShieldCheck className="h-4 w-4 text-cyan-500" />
-          <span>Protected by JWT, Google OAuth &amp; bcrypt</span>
+          <span>Protected by JWT, Google OAuth, Face ID &amp; bcrypt</span>
         </div>
       </div>
+
+      {showFaceScanner && (
+        <FaceScannerModal
+          mode="login"
+          email={email.trim()}
+          onCaptureSuccess={handleFaceLoginSuccess}
+          onClose={() => setShowFaceScanner(false)}
+        />
+      )}
     </div>
   );
 }

@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS users (
   auth_provider VARCHAR(32) NOT NULL DEFAULT 'local',
   google_sub VARCHAR(255) NULL UNIQUE,
   avatar_url VARCHAR(512) NULL,
+  face_descriptor JSON NULL,
+  face_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   voice_preferences JSON NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

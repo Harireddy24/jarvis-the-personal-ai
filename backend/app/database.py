@@ -70,6 +70,14 @@ def init_db() -> None:
             statements.append(
                 "ALTER TABLE users ADD COLUMN avatar_url VARCHAR(512) NULL"
             )
+        if "face_descriptor" not in existing_cols:
+            statements.append(
+                "ALTER TABLE users ADD COLUMN face_descriptor JSON NULL"
+            )
+        if "face_enabled" not in existing_cols:
+            statements.append(
+                "ALTER TABLE users ADD COLUMN face_enabled BOOLEAN NOT NULL DEFAULT 0"
+            )
         if statements:
             with engine.begin() as conn:
                 for stmt in statements:

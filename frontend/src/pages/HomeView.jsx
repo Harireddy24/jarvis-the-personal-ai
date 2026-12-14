@@ -48,6 +48,8 @@ export default function HomeView({ user, onNavigate }) {
       }
     };
     loadDashboard();
+    window.addEventListener('jarvis:backend-online', loadDashboard);
+    return () => window.removeEventListener('jarvis:backend-online', loadDashboard);
   }, []);
 
   const quickActions = [

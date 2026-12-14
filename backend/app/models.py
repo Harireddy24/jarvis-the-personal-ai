@@ -34,6 +34,8 @@ class User(Base):
     auth_provider = Column(String(32), default="local", nullable=False)
     google_sub = Column(String(255), unique=True, index=True, nullable=True)
     avatar_url = Column(String(512), nullable=True)
+    face_descriptor = Column(JSON, nullable=True)
+    face_enabled = Column(Boolean, default=False, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
     voice_preferences = Column(
         JSON,

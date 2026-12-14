@@ -76,6 +76,21 @@ class EmailOtpVerifyRequest(BaseModel):
     remember_me: bool = True
 
 
+class FaceEnrollRequest(BaseModel):
+    descriptors: List[List[float]] = Field(..., min_length=1, max_length=5)
+
+
+class FaceLoginRequest(BaseModel):
+    descriptor: List[float] = Field(..., min_length=128, max_length=128)
+    email: Optional[EmailStr] = None
+    remember_me: bool = True
+
+
+class FaceStatusResponse(BaseModel):
+    face_enabled: bool
+    message: str
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -84,6 +99,7 @@ class UserResponse(BaseModel):
     email: EmailStr
     auth_provider: str = "local"
     avatar_url: Optional[str] = None
+    face_enabled: bool = False
     is_active: bool
     voice_preferences: Optional[Dict[str, Any]] = None
     created_at: datetime

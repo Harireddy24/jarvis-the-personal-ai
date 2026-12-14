@@ -223,6 +223,21 @@ export const api = {
   me: () => request('/auth/me'),
   updatePreferences: (payload) =>
     request('/auth/preferences', { method: 'PUT', body: JSON.stringify(payload) }),
+  enrollFace: (descriptors) =>
+    request('/auth/face/enroll', {
+      method: 'POST',
+      body: JSON.stringify({ descriptors }),
+    }),
+  disableFace: () => request('/auth/face', { method: 'DELETE' }),
+  faceLogin: ({ descriptor, email = null, rememberMe = true }) =>
+    request('/auth/face/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        descriptor,
+        email: email || null,
+        remember_me: rememberMe,
+      }),
+    }),
 
   // Assistant & Conversations
   chat: (payload) =>

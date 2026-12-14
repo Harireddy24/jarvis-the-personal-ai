@@ -93,6 +93,14 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
+  const loginWithFace = async (descriptor, email = null, rememberMe = true) => {
+    const data = await api.faceLogin({ descriptor, email, rememberMe });
+    setStoredToken(data.access_token, rememberMe);
+    setCachedUser(data.user, rememberMe);
+    setUser(data.user);
+    return data.user;
+  };
+
   const refreshUser = async () => {
     const profile = await api.me();
     const remember = Boolean(localStorage.getItem('jarvis_jwt_token'));
@@ -111,6 +119,7 @@ export function AuthProvider({ children }) {
         register,
         loginWithGoogle,
         loginWithEmailOtp,
+        loginWithFace,
         logout,
         refreshUser,
       }}
