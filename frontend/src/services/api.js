@@ -64,17 +64,60 @@ function formatErrorDetail(data, status) {
   }
   if (typeof data === 'string' && data.trim()) {
     if (status === 502 || status === 503 || status === 504 || data.includes('ECONNREFUSED')) {
-      return 'Backend server on port 8000 is offline or unreachable. Start FastAPI with: cd backend && .venv\\Scripts\\uvicorn.exe app.main:app --reload --port 8000';
+      return 'Backend server on port 8000 is offline or unreachable. Run start_jarvis.bat or start FastAPI on port 8000.';
     }
     return data;
   }
   if (status === 502 || status === 503 || status === 504) {
-    return 'Backend server on port 8000 is offline or unreachable. Start FastAPI with: cd backend && .venv\\Scripts\\uvicorn.exe app.main:app --reload --port 8000';
+    return 'Backend server on port 8000 is offline or unreachable. Run start_jarvis.bat or start FastAPI on port 8000.';
   }
   if (status === 500) {
     return 'Backend server returned an unexpected error (500). Check the FastAPI terminal logs.';
   }
   return `Request failed with status ${status}`;
+}
+
+async function fetchWithRetry(url, fetchOptions, canRetry = true) {
+  let lastNetworkErr;
+  const maxAttempts = canRetry ? 2 : 1;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 90000);
+    try {
+      const response = await fetch(url, {
+        ...fetchOptions,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      // Retry once on transient 502/503/504 during brief server restarts
+      if (
+        attempt < maxAttempts &&
+        (response.status === 502 || response.status === 503 || response.status === 504)
+      ) {
+        await new Promise((r) => setTimeout(r, 700));
+        continue;
+      }
+      return response;
+    } catch (err) {
+      clearTimeout(timeoutId);
+      lastNetworkErr = err;
+      if (err?.name === 'AbortError') {
+        throw new Error('Request timed out after 90 seconds. Check your backend or network connection.');
+      }
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 700));
+        continue;
+      }
+    }
+  }
+
+  throw new Error(
+    `Cannot connect to backend API (${API_BASE_URL}). ` +
+      `Reason: ${lastNetworkErr?.message || 'Network/CORS error'}. ` +
+      `Make sure FastAPI is running on port 8000.`
+  );
 }
 
 async function request(path, options = {}) {
@@ -88,19 +131,13 @@ async function request(path, options = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  let response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...options,
-      headers,
-    });
-  } catch (networkErr) {
-    throw new Error(
-      `Cannot connect to backend API (${API_BASE_URL}). ` +
-        `Reason: ${networkErr?.message || 'Network/CORS error'}. ` +
-        `Make sure FastAPI is running on port 8000.`
-    );
-  }
+  const method = (options.method || 'GET').toUpperCase();
+  const canRetry = method === 'GET' || path === '/health';
+  const response = await fetchWithRetry(
+    `${API_BASE_URL}${path}`,
+    { ...options, headers },
+    canRetry
+  );
 
   if (response.status === 204) {
     return null;
@@ -117,9 +154,13 @@ async function request(path, options = {}) {
     }
     const err = new Error(formatErrorDetail(data, response.status));
     err.status = response.status;
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      window.dispatchEvent(new CustomEvent('jarvis:backend-offline', { detail: err.message }));
+    }
     throw err;
   }
 
+  window.dispatchEvent(new Event('jarvis:backend-online'));
   return data;
 }
 

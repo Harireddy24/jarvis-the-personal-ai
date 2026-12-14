@@ -72,29 +72,42 @@ export default function AuthPage() {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
 
-    api
-      .health()
-      .then((res) => {
-        if (!res?.database_connected) {
-          setBackendWarning(
-            'Backend is running, but the database is not connected. Check DATABASE_URL in backend/.env.'
-          );
-        } else {
-          setBackendWarning('');
-        }
-      })
-      .catch((err) => {
-        setBackendWarning(err.message);
-      });
+    let active = true;
+    const checkHealth = () => {
+      api
+        .health()
+        .then((res) => {
+          if (!active) return;
+          if (!res?.database_connected) {
+            setBackendWarning(
+              'Backend is running, but the database is not connected. Check DATABASE_URL in backend/.env.'
+            );
+          } else {
+            setBackendWarning('');
+          }
+        })
+        .catch((err) => {
+          if (!active) return;
+          setBackendWarning(err.message);
+        });
+    };
+
+    checkHealth();
+    const timer = setInterval(checkHealth, 4000);
 
     api
       .googleConfig()
       .then((cfg) => {
-        if (cfg?.enabled && cfg?.client_id) {
+        if (active && cfg?.enabled && cfg?.client_id) {
           setGoogleClientId(cfg.client_id);
         }
       })
       .catch(() => {});
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {

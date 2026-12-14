@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Loader2, Menu, Mic, PhoneCall, Search, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, Loader2, Menu, Mic, PhoneCall, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import AuthPage from './components/AuthPage';
 import Sidebar, { NAV_ITEMS } from './components/Sidebar';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -15,6 +15,7 @@ import ResearchView from './pages/ResearchView';
 import SettingsView from './pages/SettingsView';
 import TasksView from './pages/TasksView';
 import VoiceView from './pages/VoiceView';
+import { api } from './services/api';
 
 function JarvisWorkspace() {
   const { user, setUser, loading, logout } = useAuth();
@@ -23,6 +24,26 @@ function JarvisWorkspace() {
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [quickQuery, setQuickQuery] = useState('');
   const [queuedPrompt, setQueuedPrompt] = useState('');
+  const [backendOfflineMsg, setBackendOfflineMsg] = useState('');
+
+  useEffect(() => {
+    const onOffline = (e) => setBackendOfflineMsg(e.detail || 'Reconnecting to backend port 8000...');
+    const onOnline = () => setBackendOfflineMsg('');
+    window.addEventListener('jarvis:backend-offline', onOffline);
+    window.addEventListener('jarvis:backend-online', onOnline);
+    return () => {
+      window.removeEventListener('jarvis:backend-offline', onOffline);
+      window.removeEventListener('jarvis:backend-online', onOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!backendOfflineMsg) return;
+    const timer = setInterval(() => {
+      api.health().then(() => setBackendOfflineMsg('')).catch(() => {});
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [backendOfflineMsg]);
 
   if (loading) {
     return (
@@ -128,6 +149,22 @@ function JarvisWorkspace() {
         </header>
 
         <main className="flex-1 p-4 md:p-6 lg:p-8">
+          {backendOfflineMsg && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>{backendOfflineMsg}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => api.health().then(() => setBackendOfflineMsg('')).catch(() => {})}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/20 px-3 py-1 font-semibold text-amber-100 hover:bg-amber-500/30"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Retry Now</span>
+              </button>
+            </div>
+          )}
           {activeSection === 'home' && (
             <HomeView user={user} onNavigate={setActiveSection} />
           )}

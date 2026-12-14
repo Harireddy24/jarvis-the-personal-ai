@@ -3,17 +3,19 @@ $ErrorActionPreference = "Stop"
 $RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $BackendDir = Join-Path $RootDir "backend"
 $FrontendDir = Join-Path $RootDir "frontend"
-$UvicornExe = Join-Path $BackendDir ".venv\Scripts\uvicorn.exe"
+$PythonExe = Join-Path $BackendDir ".venv\Scripts\python.exe"
 
-if (-not (Test-Path $UvicornExe)) {
-    Write-Error "Backend virtual environment not found at $UvicornExe. Run: cd backend; python -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt"
+if (-not (Test-Path $PythonExe)) {
+    Write-Error "Backend virtual environment not found at $PythonExe. Run: cd backend; python -m venv .venv; .\.venv\Scripts\pip install -r requirements.txt"
 }
 
-Write-Host "Starting JARVIS FastAPI backend on http://127.0.0.1:8000 ..." -ForegroundColor Cyan
-$backendProc = Start-Process -FilePath $UvicornExe `
-    -ArgumentList "app.main:app", "--reload", "--host", "0.0.0.0", "--port", "8000" `
+Write-Host "Starting JARVIS FastAPI backend on http://0.0.0.0:8000 ..." -ForegroundColor Cyan
+$backendProc = Start-Process -FilePath $PythonExe `
+    -ArgumentList "-m", "uvicorn", "app.main:app", "--reload", "--reload-dir", "app", "--host", "0.0.0.0", "--port", "8000", "--timeout-keep-alive", "65" `
     -WorkingDirectory $BackendDir `
     -PassThru
+
+Start-Sleep -Seconds 2
 
 try {
     Write-Host "Starting JARVIS Vite frontend on http://localhost:5173 ..." -ForegroundColor Cyan
