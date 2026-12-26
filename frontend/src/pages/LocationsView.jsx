@@ -473,7 +473,7 @@ export default function LocationsView() {
                 onChange={(e) => setIsDefault(e.target.checked)}
                 className="h-4 w-4 accent-cyan-400"
               />
-              <span>Set as default location for JARVIS context</span>
+              <span>Set as default location for ZETESIS AI context</span>
             </label>
 
             <button

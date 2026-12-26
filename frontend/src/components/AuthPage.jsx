@@ -259,14 +259,14 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="jarvis-grid-bg flex min-h-screen items-center justify-center p-4">
+    <div className="jarvis-grid-bg zetesis-auth-bg flex min-h-screen items-center justify-center p-4">
       <div className="jarvis-card w-full max-w-md rounded-3xl p-8 shadow-cyanGlow">
         <div className="mb-7 flex flex-col items-center text-center">
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-400 shadow-cyanGlow">
             <Cpu className="h-7 w-7 text-slate-950" />
           </div>
           <h1 className="text-2xl font-bold tracking-[0.22em] text-white">
-            J.A.R.V.I.S.
+            ZETESIS AI
           </h1>
           <p className="mt-1 text-sm text-slate-400">
             Secure AI Personal Assistant &amp; Research Workspace
@@ -612,7 +612,7 @@ export default function AuthPage() {
               : mode === 'login'
               ? 'Initialize Session'
               : mode === 'register'
-              ? 'Create JARVIS Account'
+              ? 'Create ZETESIS AI Account'
               : mode === 'forgot'
               ? 'Send Reset Instructions'
               : mode === 'otp'

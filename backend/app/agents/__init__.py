@@ -1,1 +1,1 @@
-"""Autonomous Multi-Agent System for J.A.R.V.I.S."""
+"""Autonomous Multi-Agent System for ZETESIS AI"""

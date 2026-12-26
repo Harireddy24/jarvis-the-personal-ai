@@ -7,6 +7,7 @@ import {
   Cpu,
   FileText,
   Globe,
+  Languages,
   MapPin,
   Mic,
   PhoneCall,
@@ -68,6 +69,13 @@ export default function HomeView({ user, onNavigate }) {
       accent: 'from-cyan-500/20 to-blue-600/20 text-cyan-300',
     },
     {
+      id: 'translator',
+      title: 'Language Translator',
+      desc: 'Translate text across supported languages.',
+      icon: Languages,
+      accent: 'from-teal-500/20 to-cyan-600/20 text-teal-300',
+    },
+    {
       id: 'assistant',
       title: 'AI Chat',
       desc: 'Context-aware chat with memory & web toggle.',
@@ -118,7 +126,7 @@ export default function HomeView({ user, onNavigate }) {
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-xs font-medium text-cyan-300">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>J.A.R.V.I.S. Command Center</span>
+              <span>ZETESIS AI Command Center</span>
             </div>
             <h2 className="mt-3 text-2xl font-bold text-white md:text-3xl">
               Welcome back, {user?.full_name}

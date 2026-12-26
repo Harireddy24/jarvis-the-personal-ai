@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ExternalLink,
   Languages,
@@ -64,7 +64,6 @@ export default function VoiceView({ user, onUserUpdated, onNavigate }) {
   const [lastResult, setLastResult] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null);
   const [statusMessage, setStatusMessage] = useState('');
-  const wasSpeakingRef = useRef(false);
 
   const autoSpeak = user?.voice_preferences?.auto_speak !== false;
 
@@ -86,9 +85,27 @@ export default function VoiceView({ user, onUserUpdated, onNavigate }) {
     }
   };
 
-  const submitTranscript = async (spokenText) => {
-    const clean = spokenText.trim();
+  const submitTranscript = async (spokenText, isVoiceInput = false) => {
+    let clean = spokenText.trim();
     if (!clean) return;
+
+    if (isVoiceInput && continuousMode) {
+      const wakeMatch = clean.match(/^\s*hey\s+zetesis\b[\s,.:;!?-]*/i);
+      if (!wakeMatch) {
+        setStatusMessage('Listening for “Hey ZETESIS”.');
+        return;
+      }
+      clean = clean.slice(wakeMatch[0].length).trim();
+      if (!clean) {
+        setStatusMessage('I’m listening. How can I help?');
+        if (autoSpeak && ttsSupported) {
+          speak('I’m listening. How can I help?', selectedLang);
+        }
+        return;
+      }
+    }
+
+    if (isVoiceInput) setManualText(clean);
     setVoiceError('');
     setStatusMessage('');
     setThinking(true);
@@ -118,38 +135,42 @@ export default function VoiceView({ user, onUserUpdated, onNavigate }) {
     }
   };
 
-  // Gemini Live / Google Assistant-style continuous hands-free loop
+  // Keep the user-armed wake-word loop listening between requests.
   useEffect(() => {
     if (
-      wasSpeakingRef.current &&
-      !isSpeaking &&
-      continuousMode &&
-      speechSupported &&
-      !confirmAction &&
-      !thinking
-    ) {
-      const timer = setTimeout(() => {
-        startListening((finalText) => submitTranscript(finalText), selectedLang);
-      }, 450);
-      return () => clearTimeout(timer);
-    }
-    wasSpeakingRef.current = isSpeaking;
+      !continuousMode ||
+      !speechSupported ||
+      isListening ||
+      isSpeaking ||
+      thinking ||
+      confirmAction ||
+      voiceError
+    ) return undefined;
+
+    const timer = setTimeout(() => {
+      startListening((finalText) => submitTranscript(finalText, true), selectedLang);
+    }, 500);
+    return () => clearTimeout(timer);
   }, [
-    isSpeaking,
     continuousMode,
     speechSupported,
-    confirmAction,
+    isListening,
+    isSpeaking,
     thinking,
+    confirmAction,
+    voiceError,
+    startListening,
     selectedLang,
   ]);
 
   const handleToggleMic = async () => {
     if (speechSupported) {
       if (isListening) {
+        setContinuousMode(false);
         stopListening();
       } else {
         startListening((finalTranscript) => {
-          submitTranscript(finalTranscript);
+          submitTranscript(finalTranscript, true);
         }, selectedLang);
       }
       return;
@@ -169,7 +190,7 @@ export default function VoiceView({ user, onUserUpdated, onNavigate }) {
               selectedLang
             );
             setManualText(transcribed);
-            await submitTranscript(transcribed);
+            await submitTranscript(transcribed, true);
           } catch (err) {
             setVoiceError(err.message);
             setThinking(false);
@@ -263,7 +284,21 @@ export default function VoiceView({ user, onUserUpdated, onNavigate }) {
 
             {speechSupported && (
               <button
-                onClick={() => setContinuousMode((v) => !v)}
+                onClick={() => {
+                  if (continuousMode) {
+                    setContinuousMode(false);
+                    stopListening();
+                  } else {
+                    setVoiceError('');
+                    setContinuousMode(true);
+                  }
+                }}
+                aria-pressed={continuousMode}
+                title={
+                  continuousMode
+                    ? 'Turn off hands-free listening'
+                    : 'Arm wake-word listening'
+                }
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
                   continuousMode
                     ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200 shadow-cyanGlow'
@@ -271,7 +306,7 @@ export default function VoiceView({ user, onUserUpdated, onNavigate }) {
                 }`}
               >
                 <Radio className="h-3.5 w-3.5" />
-                <span>Live Loop: {continuousMode ? 'ON' : 'OFF'}</span>
+                <span>Hey ZETESIS: {continuousMode ? 'ON' : 'OFF'}</span>
               </button>
             )}
 
@@ -286,6 +321,12 @@ export default function VoiceView({ user, onUserUpdated, onNavigate }) {
             )}
           </div>
         </div>
+
+        {continuousMode && (
+          <div className="mb-5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 text-xs leading-relaxed text-cyan-100">
+            Hands-free listening is on. Say <strong>“Hey ZETESIS”</strong> followed by a request. Your browser microphone stays active until you turn this off.
+          </div>
+        )}
 
         {ttsSupported && !ttsHasLangVoice && (
           <div className="mt-4 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">

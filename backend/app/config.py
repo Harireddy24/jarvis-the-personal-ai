@@ -12,7 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     """Centralized settings validated via Pydantic."""
 
-    APP_NAME: str = "JARVIS AI Personal Assistant"
+    APP_NAME: str = "ZETESIS AI"
     ENVIRONMENT: str = "development"
 
     JWT_SECRET_KEY: str = "dev-only-insecure-change-before-production-32chars"

@@ -1,1 +1,1 @@
-"""Utility helpers for JARVIS backend."""
+"""Utility helpers for ZETESIS AI backend."""

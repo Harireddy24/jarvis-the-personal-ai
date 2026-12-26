@@ -46,7 +46,7 @@ async function ensureBackendRunning() {
   if (open) return;
 
   lastSpawnAttempt = now;
-  console.log('[JARVIS] Port 8000 offline — auto-starting FastAPI backend...');
+  console.log('[ZETESIS AI] Port 8000 offline — auto-starting FastAPI backend...');
   backendProc = spawn(
     venvPython,
     [

@@ -243,7 +243,7 @@ async def process_dataset_upload(
                 {
                     "role": "system",
                     "content": (
-                        "You are JARVIS Data Analyst Agent. Given verified summary statistics from a "
+                        "You are ZETESIS AI Data Analyst Agent. Given verified summary statistics from a "
                         "cleaned CSV/Excel dataset, write 3-5 concise executive insights and anomalies. "
                         "Use only the provided numbers."
                     ),

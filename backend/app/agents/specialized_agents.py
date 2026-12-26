@@ -35,7 +35,7 @@ def _execute_coding_agent(
         {
             "role": "system",
             "content": (
-                "You are JARVIS Coding Agent. Write clean, production-ready code (Python, JavaScript, SQL, etc.), "
+                "You are ZETESIS AI Coding Agent. Write clean, production-ready code (Python, JavaScript, SQL, etc.), "
                 "debug issues, explain design decisions clearly, and suggest folder structures or tests when asked. "
                 "Never include placeholder secrets."
             ),
@@ -60,7 +60,7 @@ def _execute_voice_agent(
         {
             "role": "system",
             "content": (
-                f"You are JARVIS Voice Agent. Convert the instructions and context into a concise, "
+                f"You are ZETESIS AI Voice Agent. Convert the instructions and context into a concise, "
                 f"natural, spoken-style briefing suitable for Text-to-Speech in language code {active_lang}."
             ),
         },
@@ -99,7 +99,7 @@ def _execute_personal_assistant_agent(
         {
             "role": "system",
             "content": (
-                "You are JARVIS Personal Assistant Agent. Organize schedules, generate daily productivity "
+                "You are ZETESIS AI Personal Assistant Agent. Organize schedules, generate daily productivity "
                 "summaries, and propose prioritized action items based on the user's real tasks."
             ),
         },
@@ -142,7 +142,7 @@ def _execute_data_analyst_agent(
         {
             "role": "system",
             "content": (
-                "You are JARVIS Data Analyst Agent. Provide structured quantitative analysis, "
+                "You are ZETESIS AI Data Analyst Agent. Provide structured quantitative analysis, "
                 "metric breakdowns, and recommended visualizations. If no spreadsheet is attached, "
                 "analyze the numbers/data in the prompt and explain what CSV/Excel columns would help."
             ),
@@ -166,7 +166,7 @@ def _execute_automation_agent(
         {
             "role": "system",
             "content": (
-                "You are JARVIS Automation Agent. Design or validate a repeatable workflow plan "
+                "You are ZETESIS AI Automation Agent. Design or validate a repeatable workflow plan "
                 "(trigger, steps, API/schedule config, error handling, and approval gates). "
                 "Do not claim to execute unapproved external API calls."
             ),

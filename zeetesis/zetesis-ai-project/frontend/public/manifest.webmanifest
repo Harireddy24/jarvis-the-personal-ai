@@ -1,0 +1,9 @@
+{
+  "name": "ZETESIS AI",
+  "short_name": "ZETESIS AI",
+  "description": "Voice, AI Chat, Web Research, PDF Analysis, Resume & Job Apply, Locations, and Emergency SOS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#030712",
+  "theme_color": "#06b6d4"
+}

@@ -470,7 +470,7 @@ export default function AssistantView({
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-cyan-500/15">
               <Loader2 className="h-4 w-4 animate-spin" />
             </div>
-            <span>J.A.R.V.I.S. is thinking...</span>
+            <span>ZETESIS AI is thinking...</span>
           </div>
         )}
         <div ref={bottomRef} />
@@ -571,7 +571,7 @@ export default function AssistantView({
             type="text"
             value={interimTranscript ? `${input} ${interimTranscript}`.trim() : input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask J.A.R.V.I.S. anything..."
+            placeholder="Ask ZETESIS AI anything..."
             className="min-w-[180px] flex-1 bg-transparent px-2 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none"
           />
 

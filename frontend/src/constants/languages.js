@@ -3,13 +3,13 @@ export const SUPPORTED_LANGUAGES = [
     code: 'en-US',
     name: 'English (US)',
     nativeName: 'English',
-    sampleGreeting: 'Hello! I am J.A.R.V.I.S., your AI personal assistant.',
+    sampleGreeting: 'Hello! I am ZETESIS AI, your AI personal assistant.',
   },
   {
     code: 'en-IN',
     name: 'English (India)',
     nativeName: 'English (IN)',
-    sampleGreeting: 'Hello! J.A.R.V.I.S. systems are online and ready to assist you.',
+    sampleGreeting: 'Hello! ZETESIS AI systems are online and ready to assist you.',
   },
   {
     code: 'te-IN',
@@ -45,19 +45,19 @@ export const SUPPORTED_LANGUAGES = [
     code: 'es-ES',
     name: 'Spanish',
     nativeName: 'Español',
-    sampleGreeting: 'Hola! Soy J.A.R.V.I.S., tu asistente personal de inteligencia artificial.',
+    sampleGreeting: 'Hola! Soy ZETESIS AI, tu asistente personal de inteligencia artificial.',
   },
   {
     code: 'fr-FR',
     name: 'French',
     nativeName: 'Français',
-    sampleGreeting: 'Bonjour! Je suis J.A.R.V.I.S., votre assistant personnel.',
+    sampleGreeting: 'Bonjour! Je suis ZETESIS AI, votre assistant personnel.',
   },
   {
     code: 'de-DE',
     name: 'German',
     nativeName: 'Deutsch',
-    sampleGreeting: 'Hallo! Ich bin J.A.R.V.I.S., Ihr persönlicher KI-Assistent.',
+    sampleGreeting: 'Hallo! Ich bin ZETESIS AI, Ihr persönlicher KI-Assistent.',
   },
 ];
 

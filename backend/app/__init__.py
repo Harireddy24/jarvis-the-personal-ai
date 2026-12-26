@@ -1,1 +1,1 @@
-"""JARVIS Backend Application Package."""
+"""ZETESIS AI Backend Application Package."""

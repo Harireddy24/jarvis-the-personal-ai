@@ -22,7 +22,11 @@ export default function FaceScannerModal({
 }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
-  const cancelledRef = useRef(false);
+  const onCaptureSuccessRef = useRef(onCaptureSuccess);
+
+  useEffect(() => {
+    onCaptureSuccessRef.current = onCaptureSuccess;
+  }, [onCaptureSuccess]);
 
   const [phase, setPhase] = useState('initializing'); // initializing | scanning | verifying | error | done
   const [statusText, setStatusText] = useState(
@@ -32,11 +36,15 @@ export default function FaceScannerModal({
   const [faceDetected, setFaceDetected] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [retryKey, setRetryKey] = useState(0);
+  const [cameraDevices, setCameraDevices] = useState([]);
+  const [selectedCameraId, setSelectedCameraId] = useState('');
+  const [activeCameraId, setActiveCameraId] = useState('');
+  const [activeCameraName, setActiveCameraName] = useState('');
 
   const targetSamples = mode === 'enroll' ? 3 : 1;
 
   useEffect(() => {
-    cancelledRef.current = false;
+    let cancelled = false;
     let loopTimer = null;
 
     async function startScanner() {
@@ -56,28 +64,44 @@ export default function FaceScannerModal({
       try {
         setStatusText('Loading local Face ID neural models...');
         await loadFaceModels();
-        if (cancelledRef.current) return;
+        if (cancelled) return;
 
         setStatusText('Starting camera...');
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: 'user',
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-          },
+          video: selectedCameraId
+            ? {
+                deviceId: { exact: selectedCameraId },
+                width: { ideal: 640 },
+                height: { ideal: 480 },
+              }
+            : {
+                facingMode: 'user',
+                width: { ideal: 640 },
+                height: { ideal: 480 },
+              },
           audio: false,
         });
 
-        if (cancelledRef.current) {
+        if (cancelled) {
           stopMediaStream(stream);
           return;
         }
 
         streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-        }
+        const video = videoRef.current;
+        if (!video) throw new Error('Camera preview is unavailable.');
+        video.srcObject = stream;
+        await video.play();
+        const activeTrack = stream.getVideoTracks()[0];
+        setActiveCameraId(activeTrack?.getSettings().deviceId || '');
+        setActiveCameraName(activeTrack?.label || '');
+        const availableCameras = (await navigator.mediaDevices.enumerateDevices())
+          .filter((device) => device.kind === 'videoinput')
+          .map((device, index) => ({
+            deviceId: device.deviceId,
+            label: device.label || `Camera ${index + 1}`,
+          }));
+        setCameraDevices(availableCameras);
 
         setPhase('scanning');
         setStatusText(
@@ -88,12 +112,14 @@ export default function FaceScannerModal({
 
         const captured = [];
         let lastCaptureAt = 0;
+        const scanStartedAt = Date.now();
+        let cameraHintShown = false;
 
         const scanTick = async () => {
-          if (cancelledRef.current) return;
+          if (cancelled) return;
           try {
             const result = await detectSingleDescriptor(videoRef.current);
-            if (cancelledRef.current) return;
+            if (cancelled) return;
 
             if (result && result.score >= 0.58) {
               setFaceDetected(true);
@@ -114,8 +140,8 @@ export default function FaceScannerModal({
                   streamRef.current = null;
 
                   const payload = mode === 'enroll' ? captured : captured[0];
-                  await onCaptureSuccess(payload);
-                  if (!cancelledRef.current) {
+                  await onCaptureSuccessRef.current(payload);
+                  if (!cancelled) {
                     setPhase('done');
                   }
                   return;
@@ -124,13 +150,21 @@ export default function FaceScannerModal({
             } else {
               setFaceDetected(false);
               if (captured.length === 0) {
-                setStatusText(
-                  'Position your face clearly inside the circle with good lighting...'
-                );
+                const waitingForFace = Date.now() - scanStartedAt > 8000;
+                if (waitingForFace && !cameraHintShown) {
+                  cameraHintShown = true;
+                  setStatusText(
+                    'No face detected. Check the camera preview or select another camera.'
+                  );
+                } else if (!waitingForFace) {
+                  setStatusText(
+                    'Position your face clearly inside the circle with good lighting...'
+                  );
+                }
               }
             }
           } catch (err) {
-            if (!cancelledRef.current) {
+            if (!cancelled) {
               stopMediaStream(streamRef.current);
               streamRef.current = null;
               setPhase('error');
@@ -139,14 +173,14 @@ export default function FaceScannerModal({
             }
           }
 
-          if (!cancelledRef.current) {
+          if (!cancelled) {
             loopTimer = setTimeout(scanTick, 220);
           }
         };
 
         loopTimer = setTimeout(scanTick, 350);
       } catch (err) {
-        if (cancelledRef.current) return;
+        if (cancelled) return;
         stopMediaStream(streamRef.current);
         streamRef.current = null;
         setPhase('error');
@@ -165,12 +199,12 @@ export default function FaceScannerModal({
     startScanner();
 
     return () => {
-      cancelledRef.current = true;
+      cancelled = true;
       if (loopTimer) clearTimeout(loopTimer);
       stopMediaStream(streamRef.current);
       streamRef.current = null;
     };
-  }, [mode, retryKey, targetSamples, onCaptureSuccess]);
+  }, [mode, retryKey, selectedCameraId, targetSamples]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md">
@@ -191,7 +225,7 @@ export default function FaceScannerModal({
           <div>
             <h3 className="text-base font-bold text-white">
               {mode === 'enroll'
-                ? 'Enroll J.A.R.V.I.S. Face ID'
+                ? 'Enroll ZETESIS AI Face ID'
                 : 'Face Recognition Sign-In'}
             </h3>
             <p className="text-xs text-slate-400">
@@ -207,7 +241,6 @@ export default function FaceScannerModal({
         <div className="relative overflow-hidden rounded-2xl border border-slate-800 bg-black aspect-[4/3]">
           <video
             ref={videoRef}
-            autoPlay
             playsInline
             muted
             className="h-full w-full -scale-x-100 object-cover"
@@ -242,6 +275,32 @@ export default function FaceScannerModal({
             </div>
           )}
         </div>
+
+        {activeCameraName.toLowerCase().includes('virtual') && (
+          <div className="mt-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-200">
+            Virtual camera active: {activeCameraName}.{' '}
+            {cameraDevices.length > 1
+              ? 'If this shows a camera-off icon, select your physical webcam from the Camera list.'
+              : 'No other camera is available to this browser. Connect or enable your physical webcam, then retry.'}
+          </div>
+        )}
+
+        {cameraDevices.length > 1 && phase === 'scanning' && (
+          <label className="mt-3 flex items-center gap-3 text-xs text-slate-400">
+            <span className="shrink-0">Camera</span>
+            <select
+              value={selectedCameraId || activeCameraId}
+              onChange={(event) => setSelectedCameraId(event.target.value)}
+              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-slate-200 focus:border-cyan-400 focus:outline-none"
+            >
+              {cameraDevices.map((device) => (
+                <option key={device.deviceId} value={device.deviceId}>
+                  {device.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {mode === 'enroll' && phase === 'scanning' && (
           <div className="mt-3 flex items-center gap-2">

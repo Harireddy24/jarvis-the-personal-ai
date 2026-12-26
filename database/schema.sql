@@ -1,5 +1,5 @@
 -- =====================================================
--- JARVIS AI Personal Assistant - MySQL Database Schema
+-- ZETESIS AI - MySQL Database Schema
 -- =====================================================
 
 CREATE DATABASE IF NOT EXISTS jarvis_db

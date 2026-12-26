@@ -152,11 +152,16 @@ export function useVoice(voicePreferences = {}) {
       };
 
       recognition.onerror = (event) => {
-        setVoiceError(`Voice recognition error: ${event.error}`);
+        if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          setVoiceError(`Voice recognition error: ${event.error}`);
+        }
         setIsListening(false);
       };
 
       recognition.onend = () => {
+        if (recognitionRef.current === recognition) {
+          recognitionRef.current = null;
+        }
         setIsListening(false);
         setInterimTranscript('');
         const finalClean = collectedFinal.trim();
@@ -166,7 +171,14 @@ export function useVoice(voicePreferences = {}) {
       };
 
       recognitionRef.current = recognition;
-      recognition.start();
+      try {
+        recognition.start();
+      } catch (err) {
+        recognitionRef.current = null;
+        setIsListening(false);
+        setVoiceError(`Unable to start voice recognition: ${err.message}`);
+        return false;
+      }
       return true;
     },
     [SpeechRecognition, stopSpeaking, voicePreferences?.language]

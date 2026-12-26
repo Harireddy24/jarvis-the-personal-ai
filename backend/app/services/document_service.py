@@ -158,7 +158,7 @@ def summarize_document(db: Session, user_id: int, document_id: int) -> UploadedD
         {
             "role": "system",
             "content": (
-                "You are JARVIS Document Analyst. Produce a clear, structured executive summary "
+                "You are ZETESIS AI Document Analyst. Produce a clear, structured executive summary "
                 "of the PDF with key takeaways and cite page numbers like (Page 1) where visible."
             ),
         },
@@ -205,7 +205,7 @@ def answer_document_question(
         {
             "role": "system",
             "content": (
-                "You are JARVIS Document Assistant. Answer the user's question strictly using "
+                "You are ZETESIS AI Document Assistant. Answer the user's question strictly using "
                 "the provided PDF page excerpts. Always cite page numbers like (Page 2). "
                 "If the answer is not in the document, state that clearly."
             ),

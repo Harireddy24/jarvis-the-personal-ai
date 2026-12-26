@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 # ==========================================
@@ -205,6 +205,25 @@ class WebSearchResponse(BaseModel):
         "Verified source excerpts come directly from retrieved web pages; "
         "AI Analysis & Conclusions are synthesized by the language model."
     )
+
+
+class TranslationRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=5000)
+    source_language: str = Field(..., min_length=2, max_length=50)
+    target_language: str = Field(..., min_length=2, max_length=50)
+
+    @field_validator("text")
+    @classmethod
+    def text_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Text must contain at least one non-whitespace character.")
+        return value
+
+
+class TranslationResponse(BaseModel):
+    translated_text: str
+    source_language: str
+    target_language: str
 
 
 # ==========================================

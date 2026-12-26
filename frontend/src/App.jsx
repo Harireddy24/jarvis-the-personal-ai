@@ -14,6 +14,7 @@ import LocationsView from './pages/LocationsView';
 import ResearchView from './pages/ResearchView';
 import SettingsView from './pages/SettingsView';
 import TasksView from './pages/TasksView';
+import TranslatorView from './pages/TranslatorView';
 import VoiceView from './pages/VoiceView';
 import { api } from './services/api';
 
@@ -51,7 +52,7 @@ function JarvisWorkspace() {
         <div className="flex items-center gap-3 text-cyan-300">
           <Loader2 className="h-6 w-6 animate-spin" />
           <span className="text-sm font-medium tracking-wider">
-            INITIALIZING J.A.R.V.I.S...
+            INITIALIZING ZETESIS AI...
           </span>
         </div>
       </div>
@@ -119,7 +120,7 @@ function JarvisWorkspace() {
               type="text"
               value={quickQuery}
               onChange={(e) => setQuickQuery(e.target.value)}
-              placeholder="Ask JARVIS anything..."
+              placeholder="Ask ZETESIS AI anything..."
               className="flex-1 bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none"
             />
             <button
@@ -185,6 +186,7 @@ function JarvisWorkspace() {
               onNavigate={setActiveSection}
             />
           )}
+          {activeSection === 'translator' && <TranslatorView user={user} />}
           {activeSection === 'research' && <ResearchView />}
           {activeSection === 'documents' && <DocumentsView />}
           {activeSection === 'career' && <CareerView />}

@@ -294,7 +294,7 @@ def _send_reset_email(
     settings = get_settings()
 
     msg = EmailMessage()
-    msg["Subject"] = f"J.A.R.V.I.S. — {purpose} Verification Code"
+    msg["Subject"] = f"ZETESIS AI — {purpose} Verification Code"
     msg["From"] = (
         settings.SMTP_FROM.strip()
         or settings.SMTP_USER.strip()
@@ -303,7 +303,7 @@ def _send_reset_email(
     msg["To"] = recipient_email
 
     body_lines = [
-        f"You requested a {purpose.lower()} for your J.A.R.V.I.S. account.",
+        f"You requested a {purpose.lower()} for your ZETESIS AI account.",
         "",
         f"Your 6-digit email verification code (valid for 15 minutes): {otp_code}",
     ]

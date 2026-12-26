@@ -160,7 +160,7 @@ def generate_execution_plan(
         {
             "role": "system",
             "content": (
-                "You are the JARVIS Master AI Agent Planner. Decompose the user's goal into 1 to 5 "
+                "You are the ZETESIS AI Master AI Agent Planner. Decompose the user's goal into 1 to 5 "
                 "focused subtasks using ONLY these active specialized agents: "
                 f"{', '.join(allowed)}.\n"
                 "Rules:\n"
@@ -524,7 +524,7 @@ def execute_agent_run(run_id: int, user_id: int) -> None:
                         {
                             "role": "system",
                             "content": (
-                                "You are the JARVIS Master AI Agent. Validate the specialized agent "
+                                "You are the ZETESIS AI Master AI Agent. Validate the specialized agent "
                                 "outputs below against the user's original goal and produce a clear, "
                                 "unified executive final report. Do not invent facts outside the outputs."
                             ),

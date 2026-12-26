@@ -376,7 +376,7 @@ export default function SettingsView({ user, onUserUpdated }) {
               {mobileInfo?.primary_mobile_url || 'Detecting local Wi-Fi IP...'}
             </p>
             <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
-              Connect your phone to the same Wi-Fi network and open this URL in Chrome or Safari, then tap <strong>Add to Home Screen</strong> to install J.A.R.V.I.S. as a mobile app.
+              Connect your phone to the same Wi-Fi network and open this URL in Chrome or Safari, then tap <strong>Add to Home Screen</strong> to install ZETESIS AI as a mobile app.
             </p>
           </div>
         </div>
@@ -402,7 +402,7 @@ export default function SettingsView({ user, onUserUpdated }) {
               </span>
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              Scan your face with your webcam to sign in to J.A.R.V.I.S. instantly without typing a password. Only a 128-D mathematical descriptor vector is stored.
+              Scan your face with your webcam to sign in to ZETESIS AI instantly without typing a password. Only a 128-D mathematical descriptor vector is stored.
             </p>
           </div>
 

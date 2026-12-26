@@ -1,6 +1,6 @@
-# J.A.R.V.I.S. — AI Personal Assistant
+# ZETESIS AI — Personal Assistant
 
-A full-stack, production-ready AI Personal Assistant inspired by JARVIS, built with **React + Vite + Tailwind CSS**, **FastAPI + SQLAlchemy**, **MySQL**, **OpenAI API**, **Tavily Search API**, **PyPDF**, and **Web Speech / SpeechSynthesis APIs**.
+ZETESIS AI is a full-stack, production-ready personal AI assistant built with **React + Vite + Tailwind CSS**, **FastAPI + SQLAlchemy**, **MySQL**, **OpenAI API**, **Tavily Search API**, **PyPDF**, and **Web Speech / SpeechSynthesis APIs**.
 
 > See [USER_MANUAL.md](./USER_MANUAL.md) for the complete end-user guide covering all dashboard modules, multi-agent workflows, voice languages, and troubleshooting.
 
@@ -172,9 +172,9 @@ npm run build
 ```bash
 git init
 git add .
-git commit -m "Initial commit: JARVIS AI Personal Assistant"
+git commit -m "Initial commit: ZETESIS AI Personal Assistant"
 git branch -M main
-git remote add origin https://github.com/<your-username>/jarvis-ai-assistant.git
+git remote add origin https://github.com/<your-username>/zetesis-ai.git
 git push -u origin main
 ```
 

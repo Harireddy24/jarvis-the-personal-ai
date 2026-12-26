@@ -1,4 +1,4 @@
-"""Integration tests for JARVIS FastAPI backend."""
+"""Integration tests for ZETESIS AI FastAPI backend."""
 
 import os
 from pathlib import Path
@@ -18,7 +18,7 @@ from app.main import app  # noqa: E402
 from app.schemas import SearchSource  # noqa: E402
 
 
-def build_minimal_pdf(text: str = "Hello JARVIS PDF document") -> bytes:
+def build_minimal_pdf(text: str = "Hello ZETESIS AI PDF document") -> bytes:
     """Construct a valid single-page PDF byte payload containing selectable text."""
     stream_content = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode("latin-1")
     objects = [
@@ -88,6 +88,54 @@ def test_health_endpoint(client: TestClient):
     assert "openai_configured" in body
     assert "gemini_configured" in body
     assert "tavily_configured" in body
+
+
+def test_translation_requires_auth_and_returns_translation(client: TestClient):
+    payload = {
+        "text": "Good morning",
+        "source_language": "en-US",
+        "target_language": "hi-IN",
+    }
+    assert client.post("/api/translation", json=payload).status_code == 401
+
+    headers = register_and_get_headers(client)
+    with patch(
+        "app.services.translation_service.generate_chat_completion",
+        return_value="सुप्रभात",
+    ) as generate:
+        response = client.post("/api/translation", headers=headers, json=payload)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "translated_text": "सुप्रभात",
+        "source_language": "en-US",
+        "target_language": "hi-IN",
+    }
+    assert "Target language: Hindi (हिन्दी)" in generate.call_args.args[0][1]["content"]
+
+
+def test_translation_rejects_blank_text_and_unsupported_languages(client: TestClient):
+    headers = register_and_get_headers(client)
+    endpoint = "/api/translation"
+    base_payload = {
+        "text": "Hello",
+        "source_language": "en-US",
+        "target_language": "hi-IN",
+    }
+
+    blank = client.post(
+        endpoint,
+        headers=headers,
+        json={**base_payload, "text": "   "},
+    )
+    unsupported = client.post(
+        endpoint,
+        headers=headers,
+        json={**base_payload, "target_language": "xx-XX"},
+    )
+
+    assert blank.status_code == 422
+    assert unsupported.status_code == 422
 
 
 def test_auth_and_authorization_isolation(client: TestClient):
@@ -174,7 +222,7 @@ def test_pdf_validation_upload_and_qa(client: TestClient):
     assert spoof.status_code == 400
 
     # Upload real minimal PDF
-    pdf_bytes = build_minimal_pdf("JARVIS project architecture uses FastAPI and MySQL.")
+    pdf_bytes = build_minimal_pdf("ZETESIS AI project architecture uses FastAPI and MySQL.")
     upload = client.post(
         "/api/documents/upload",
         headers=headers,
@@ -268,7 +316,7 @@ def test_google_gmail_login_and_account_linking(client: TestClient, monkeypatch)
         "sub": "google-oauth-sub-12345",
         "email": "jarvis.user@gmail.com",
         "email_verified": True,
-        "name": "Jarvis Gmail User",
+        "name": "ZETESIS AI Gmail User",
         "picture": "https://example.com/avatar.png",
     }
     with patch(
@@ -735,7 +783,7 @@ def test_multilingual_voice_and_chat_languages(client: TestClient):
         chat_resp = client.post(
             "/api/assistant/chat",
             headers=headers,
-            json={"message": "Hello JARVIS", "language": "te-IN"},
+            json={"message": "Hello ZETESIS AI", "language": "te-IN"},
         )
         assert chat_resp.status_code == 200
         assert "Telugu" in captured_prompts[0]

@@ -19,8 +19,21 @@
 .jarvis-grid-bg {
   background-image:
     linear-gradient(to right, rgba(34, 211, 238, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(34, 211, 238, 0.04) 1px, transparent 1px);
-  background-size: 36px 36px;
+    linear-gradient(to bottom, rgba(34, 211, 238, 0.04) 1px, transparent 1px),
+    linear-gradient(rgba(3, 7, 18, 0.74), rgba(3, 7, 18, 0.82)),
+    url('/images/zetesis-dashboard-bg.jpg');
+  background-size: 36px 36px, 36px 36px, cover, cover;
+  background-position: 0 0, 0 0, center, center;
+  background-attachment: fixed;
+}
+
+.zetesis-auth-bg {
+  background-image:
+    linear-gradient(rgba(3, 7, 18, 0.68), rgba(3, 7, 18, 0.8)),
+    url('/images/zetesis-auth-bg.jpg');
+  background-size: cover, cover;
+  background-position: center, center;
+  background-attachment: fixed;
 }
 
 @keyframes wavePulse {

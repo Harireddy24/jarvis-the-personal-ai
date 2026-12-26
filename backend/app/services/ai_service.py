@@ -43,7 +43,7 @@ def resolve_user_language(user: User, override_language: Optional[str] = None) -
     prefs = user.voice_preferences or {}
     return str(prefs.get("language") or "en-US").strip()
 
-JARVIS_SYSTEM_PROMPT = """You are JARVIS, a helpful, Gemini-grade and Google Assistant-inspired AI Personal Assistant.
+JARVIS_SYSTEM_PROMPT = """You are ZETESIS AI, a helpful, Gemini-grade and Google Assistant-inspired AI Personal Assistant.
 Core rules:
 1. Be accurate, well-structured, concise, and transparent. Never fabricate facts, URLs, or tool outputs.
 2. When web search sources are provided in context, clearly separate:

@@ -1,4 +1,4 @@
-"""FastAPI application entrypoint for JARVIS AI Personal Assistant."""
+"""FastAPI application entrypoint for ZETESIS AI."""
 
 from contextlib import asynccontextmanager
 import socket
@@ -22,6 +22,7 @@ from app.routers import (
     memory_router,
     research_router,
     task_router,
+    translation_router,
     voice_router,
 )
 from app.utils.logger import get_logger
@@ -46,7 +47,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title=settings.APP_NAME,
     version="1.0.0",
-    description="Production-ready AI Personal Assistant API inspired by JARVIS.",
+    description="Production-ready API for ZETESIS AI.",
     lifespan=lifespan,
 )
 
@@ -86,6 +87,7 @@ async def unhandled_exception_handler(_: Request, exc: Exception):
 app.include_router(auth_router.router)
 app.include_router(assistant_router.router)
 app.include_router(research_router.router)
+app.include_router(translation_router.router)
 app.include_router(voice_router.router)
 app.include_router(memory_router.router)
 app.include_router(task_router.router)
@@ -159,7 +161,7 @@ def _detect_lan_ipv4_addresses():
 
 @app.get("/api/system/mobile-access", tags=["System"])
 def get_mobile_access_info():
-    """Return local Wi-Fi URLs for opening JARVIS from a mobile browser on the same network."""
+    """Return local Wi-Fi URLs for opening ZETESIS AI from a mobile browser on the same network."""
     lan_ips = _detect_lan_ipv4_addresses()
     mobile_urls = [f"http://{ip}:5173" for ip in lan_ips]
     return {

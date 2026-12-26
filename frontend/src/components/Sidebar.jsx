@@ -7,6 +7,7 @@ import {
   Globe,
   History,
   Home,
+  Languages,
   LogOut,
   MapPin,
   Mic,
@@ -20,6 +21,7 @@ export const NAV_ITEMS = [
   { id: 'agents', label: 'Multi-Agent Hub', icon: Cpu },
   { id: 'assistant', label: 'AI Assistant', icon: Bot },
   { id: 'voice', label: 'Voice Commands', icon: Mic },
+  { id: 'translator', label: 'Language Translator', icon: Languages },
   { id: 'research', label: 'Web Research', icon: Globe },
   { id: 'documents', label: 'Document Analysis', icon: FileText },
   { id: 'career', label: 'Resume & Job Apply', icon: Briefcase },
@@ -59,7 +61,7 @@ export default function Sidebar({
             </div>
             <div>
               <h1 className="text-base font-bold tracking-[0.2em] text-white">
-                J.A.R.V.I.S.
+                ZETESIS AI
               </h1>
               <p className="text-[11px] text-cyan-400/80">AI Personal Assistant</p>
             </div>

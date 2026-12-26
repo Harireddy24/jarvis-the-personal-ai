@@ -152,7 +152,7 @@ def reverse_geocode_coords(latitude: float, longitude: float) -> ReverseGeocodeR
         resp = httpx.get(
             NOMINATIM_REVERSE_URL,
             params={"format": "jsonv2", "lat": latitude, "lon": longitude},
-            headers={"User-Agent": "JARVIS-Personal-Assistant/1.0"},
+            headers={"User-Agent": "ZETESIS AI-Personal-Assistant/1.0"},
             timeout=6.0,
         )
         if resp.status_code == 200:
@@ -244,7 +244,7 @@ def search_local_area(
         {
             "role": "system",
             "content": (
-                "You are JARVIS Local Assistant. Summarize the local search findings clearly "
+                "You are ZETESIS AI Local Assistant. Summarize the local search findings clearly "
                 "for the user's location, citing [1], [2], etc. Never invent places not in the excerpts. "
                 + (
                     f"Respond in language code {active_lang}."

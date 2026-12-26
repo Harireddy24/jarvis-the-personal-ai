@@ -1,6 +1,6 @@
 {
-  "name": "J.A.R.V.I.S. AI Personal Assistant",
-  "short_name": "J.A.R.V.I.S.",
+  "name": "ZETESIS AI",
+  "short_name": "ZETESIS AI",
   "description": "Voice, AI Chat, Web Research, PDF Analysis, Resume & Job Apply, Locations, and Emergency SOS",
   "start_url": "/",
   "display": "standalone",

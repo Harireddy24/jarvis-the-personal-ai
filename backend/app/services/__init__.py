@@ -1,1 +1,1 @@
-"""Modular backend service layer for JARVIS."""
+"""Modular backend service layer for ZETESIS AI."""

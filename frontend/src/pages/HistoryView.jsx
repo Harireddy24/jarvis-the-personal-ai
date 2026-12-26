@@ -178,7 +178,7 @@ export default function HistoryView({ onOpenConversation }) {
             <h2 className="text-lg font-bold text-white">Approved Personal Memory</h2>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            View, edit, or delete what JARVIS remembers about your preferences. Sensitive data requires explicit consent.
+            View, edit, or delete what ZETESIS AI remembers about your preferences. Sensitive data requires explicit consent.
           </p>
 
           <form onSubmit={handleCreateMemory} className="mt-4 space-y-3">

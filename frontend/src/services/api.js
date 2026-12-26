@@ -252,6 +252,10 @@ export const api = {
   searchWeb: (payload) =>
     request('/research/search', { method: 'POST', body: JSON.stringify(payload) }),
 
+  // Translation
+  translateText: (payload) =>
+    request('/translation', { method: 'POST', body: JSON.stringify(payload) }),
+
   // Voice
   sendVoiceCommand: (payload) =>
     request('/voice/command', { method: 'POST', body: JSON.stringify(payload) }),
