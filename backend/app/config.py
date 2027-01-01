@@ -33,7 +33,11 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     FRONTEND_URL: str = "http://localhost:5173"
     MAX_PDF_SIZE_MB: int = 10
+    MAX_DOCUMENT_SIZE_MB: int = 20
     UPLOAD_DIR: str = "uploads"
+    VECTOR_INDEX_DIR: str = "vector_indexes"
+    EMBEDDING_PROVIDER: str = "auto"  # "auto" | "openai" | "gemini" | "local"
+    RATE_LIMIT_PER_MINUTE: int = 180
 
     # Optional SMTP settings for password reset emails
     SMTP_HOST: str = ""
@@ -57,8 +61,20 @@ class Settings(BaseSettings):
         return self.MAX_PDF_SIZE_MB * 1024 * 1024
 
     @property
+    def max_document_size_bytes(self) -> int:
+        return self.MAX_DOCUMENT_SIZE_MB * 1024 * 1024
+
+    @property
     def upload_path(self) -> Path:
         path = Path(self.UPLOAD_DIR)
+        if not path.is_absolute():
+            path = BASE_DIR / path
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    @property
+    def vector_index_path(self) -> Path:
+        path = Path(self.VECTOR_INDEX_DIR)
         if not path.is_absolute():
             path = BASE_DIR / path
         path.mkdir(parents=True, exist_ok=True)

@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
 import {
   Calendar,
+  Check,
   CheckCircle2,
   Circle,
+  Copy,
+  ExternalLink,
+  Loader2,
   Mic,
+  Play,
   Plus,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import ConfirmModal from '../components/ConfirmModal';
@@ -19,6 +25,9 @@ export default function TasksView({ user }) {
   const [dueDate, setDueDate] = useState('');
   const [priority, setPriority] = useState('medium');
   const [createdVia, setCreatedVia] = useState('text');
+  const [executingTaskId, setExecutingTaskId] = useState(null);
+  const [taskSourcesMap, setTaskSourcesMap] = useState({});
+  const [copiedTaskId, setCopiedTaskId] = useState(null);
   const [error, setError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
 
@@ -85,6 +94,32 @@ export default function TasksView({ user }) {
     }
   };
 
+  const handleExecuteTask = async (task) => {
+    if (executingTaskId !== null) return;
+    setError('');
+    setExecutingTaskId(task.id);
+    try {
+      const res = await api.executeTask(task.id, {
+        use_web_search: true,
+        auto_complete: true,
+      });
+      setTasks((prev) => prev.map((t) => (t.id === res.task.id ? res.task : t)));
+      if (res.sources?.length) {
+        setTaskSourcesMap((prev) => ({ ...prev, [task.id]: res.sources }));
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to perform task with AI.');
+    } finally {
+      setExecutingTaskId(null);
+    }
+  };
+
+  const handleCopyResult = (taskId, text) => {
+    navigator.clipboard?.writeText(text || '');
+    setCopiedTaskId(taskId);
+    setTimeout(() => setCopiedTaskId(null), 1500);
+  };
+
   const handleDelete = async () => {
     if (!deleteTarget) return;
     try {
@@ -100,10 +135,17 @@ export default function TasksView({ user }) {
   return (
     <div className="space-y-6">
       <div className="jarvis-card rounded-3xl p-6">
-        <h2 className="text-xl font-bold text-white">Personal Task Manager</h2>
-        <p className="mt-1 text-xs text-slate-400">
-          Create tasks via text or voice dictation, assign due dates, and track completion.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-xl font-bold text-white">Personal Task Manager</h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Create tasks via text or voice, and click <strong>Perform with AI</strong> to let ZETESIS AI actually execute the task and generate the deliverable.
+            </p>
+          </div>
+          <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-[11px] font-medium text-cyan-200">
+            Chat/Voice: &ldquo;Perform task #1&rdquo; or &ldquo;Break down ... into tasks&rdquo;
+          </span>
+        </div>
 
         <form onSubmit={handleCreate} className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-12">
           <div className="flex gap-2 md:col-span-5">
@@ -115,7 +157,7 @@ export default function TasksView({ user }) {
                 setTitle(e.target.value);
                 setCreatedVia('text');
               }}
-              placeholder="Task title..."
+              placeholder="Task title (e.g., Draft project status email, Research React 19)..."
               className="w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
             />
             {speechSupported && (
@@ -163,7 +205,7 @@ export default function TasksView({ user }) {
             type="text"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Optional notes or details..."
+            placeholder="Optional instructions or details for ZETESIS AI..."
             className="rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2 text-xs text-slate-200 placeholder-slate-500 focus:border-cyan-400 focus:outline-none md:col-span-12"
           />
         </form>
@@ -204,60 +246,139 @@ export default function TasksView({ user }) {
             No tasks match the selected filter.
           </div>
         ) : (
-          tasks.map((task) => (
-            <div
-              key={task.id}
-              className="jarvis-card flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-4"
-            >
-              <div className="flex items-start gap-3">
-                <button
-                  onClick={() => handleToggleComplete(task)}
-                  className="mt-0.5 text-cyan-400 hover:scale-110"
-                  aria-label="Toggle task completion"
-                >
-                  {task.is_completed ? (
-                    <CheckCircle2 className="h-5 w-5 text-emerald-400" />
-                  ) : (
-                    <Circle className="h-5 w-5 text-slate-500 hover:text-cyan-300" />
-                  )}
-                </button>
-                <div>
-                  <p
-                    className={`text-sm font-semibold ${
-                      task.is_completed ? 'line-through text-slate-500' : 'text-white'
-                    }`}
-                  >
-                    {task.title}
-                  </p>
-                  {task.description && (
-                    <p className="mt-0.5 text-xs text-slate-400">{task.description}</p>
-                  )}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                    {task.due_date && (
-                      <span className="inline-flex items-center gap-1">
-                        <Calendar className="h-3 w-3 text-cyan-400" />
-                        {new Date(task.due_date).toLocaleString()}
+          tasks.map((task) => {
+            const isRunning = executingTaskId === task.id;
+            const taskSources = taskSourcesMap[task.id] || [];
+            return (
+              <div
+                key={task.id}
+                className="jarvis-card space-y-3 rounded-2xl px-5 py-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <button
+                      onClick={() => handleToggleComplete(task)}
+                      className="mt-0.5 text-cyan-400 hover:scale-110"
+                      aria-label="Toggle task completion"
+                    >
+                      {task.is_completed ? (
+                        <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                      ) : (
+                        <Circle className="h-5 w-5 text-slate-500 hover:text-cyan-300" />
+                      )}
+                    </button>
+                    <div>
+                      <p
+                        className={`text-sm font-semibold ${
+                          task.is_completed ? 'line-through text-slate-500' : 'text-white'
+                        }`}
+                      >
+                        #{task.id} · {task.title}
+                      </p>
+                      {task.description && (
+                        <p className="mt-0.5 text-xs text-slate-400">{task.description}</p>
+                      )}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                        {task.due_date && (
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="h-3 w-3 text-cyan-400" />
+                            {new Date(task.due_date).toLocaleString()}
+                          </span>
+                        )}
+                        <span className="rounded-full border border-slate-700 px-2 py-0.5 uppercase">
+                          {task.priority}
+                        </span>
+                        <span className="rounded-full border border-slate-800 px-2 py-0.5">
+                          via {task.created_via}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleExecuteTask(task)}
+                      disabled={executingTaskId !== null}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/20 disabled:opacity-50"
+                    >
+                      {isRunning ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" />
+                      )}
+                      <span>
+                        {isRunning
+                          ? 'Performing...'
+                          : task.ai_result
+                          ? 'Re-run AI'
+                          : 'Perform with AI'}
                       </span>
-                    )}
-                    <span className="rounded-full border border-slate-700 px-2 py-0.5 uppercase">
-                      {task.priority}
-                    </span>
-                    <span className="rounded-full border border-slate-800 px-2 py-0.5">
-                      via {task.created_via}
-                    </span>
+                    </button>
+                    <button
+                      onClick={() => setDeleteTarget(task)}
+                      className="rounded-xl p-2 text-slate-500 hover:bg-red-500/15 hover:text-red-400"
+                      aria-label="Delete task"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
-              </div>
 
-              <button
-                onClick={() => setDeleteTarget(task)}
-                className="rounded-xl p-2 text-slate-500 hover:bg-red-500/15 hover:text-red-400"
-                aria-label="Delete task"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          ))
+                {task.ai_result && (
+                  <div className="rounded-2xl border border-cyan-500/25 bg-slate-950/80 p-4">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>
+                          Completed Deliverable
+                          {task.executed_at
+                            ? ` • ${new Date(task.executed_at).toLocaleString()}`
+                            : ''}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyResult(task.id, task.ai_result)}
+                        className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-cyan-300"
+                      >
+                        {copiedTaskId === task.id ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-400" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-slate-200">
+                      {task.ai_result}
+                    </p>
+                    {taskSources.length > 0 && (
+                      <div className="mt-3 flex flex-wrap gap-1.5 border-t border-slate-800 pt-2.5">
+                        {taskSources.map((src, idx) => (
+                          <a
+                            key={idx}
+                            href={src.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full border border-cyan-500/25 bg-slate-900 px-2.5 py-0.5 text-[11px] text-cyan-300 hover:underline"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            <span>[{idx + 1}] {src.title}</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })
         )}
       </div>
 

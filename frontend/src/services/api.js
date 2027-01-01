@@ -174,6 +174,7 @@ export const api = {
     request('/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
   login: (payload) =>
     request('/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
   forgotPassword: (email) =>
     request('/auth/forgot-password', {
       method: 'POST',
@@ -248,9 +249,11 @@ export const api = {
   deleteConversation: (id) =>
     request(`/assistant/conversations/${id}`, { method: 'DELETE' }),
 
-  // Web Research
+  // Web Research & Workspace Search
   searchWeb: (payload) =>
     request('/research/search', { method: 'POST', body: JSON.stringify(payload) }),
+  searchWorkspace: (query, limit = 30) =>
+    request(`/research/workspace?q=${encodeURIComponent(query)}&limit=${limit}`),
 
   // Translation
   translateText: (payload) =>
@@ -281,6 +284,11 @@ export const api = {
     request('/tasks', { method: 'POST', body: JSON.stringify(payload) }),
   updateTask: (id, payload) =>
     request(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  executeTask: (id, payload = { use_web_search: true, auto_complete: true }) =>
+    request(`/tasks/${id}/execute`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   deleteTask: (id) => request(`/tasks/${id}`, { method: 'DELETE' }),
 
   // Documents (PDF)

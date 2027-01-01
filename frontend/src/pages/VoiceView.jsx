@@ -17,9 +17,10 @@ import { api } from '../services/api';
 const QUICK_PROMPTS_BY_LANG = {
   'en-US': [
     'What are my tasks?',
+    'Perform task: Research top AI tools in 2026',
+    'Search workspace for project',
     'Search for latest AI news',
     'Remind me to prepare demo slides',
-    'Open resume',
   ],
   'te-IN': [
     'ఈరోజు ముఖ్యమైన టెక్ వార్తలు ఏమిటి?',

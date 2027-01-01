@@ -6,20 +6,25 @@ set "VBS_PATH=%~dp0start_jarvis_silent.vbs"
 set "STARTUP_DIR=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup"
 set "SHORTCUT_CMD=%STARTUP_DIR%\JARVIS_AutoStart.cmd"
 
-echo Installing ZETESIS AI automatic Windows login startup...
+echo Installing J.A.R.V.I.S. automatic Windows login startup...
+if not exist "%STARTUP_DIR%" mkdir "%STARTUP_DIR%"
 (
   echo @echo off
   echo start "" wscript.exe "%VBS_PATH%"
 ) > "%SHORTCUT_CMD%"
 
-echo Starting ZETESIS AI background watchdog now...
-wscript.exe "%VBS_PATH%"
+REM Free ports 8000 and 5173 if old IDE/manual instances are running so the watchdog owns them cleanly
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr /R ":8000 .*LISTENING"') do taskkill /F /PID %%a >nul 2>&1
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr /R ":5173 .*LISTENING"') do taskkill /F /PID %%a >nul 2>&1
 
-timeout /t 3 /nobreak >nul
-start http://localhost:5173
+echo Starting J.A.R.V.I.S. standalone background watchdog now...
+start "" wscript.exe "%VBS_PATH%"
+
+timeout /t 4 /nobreak >nul
+if /i not "%~1"=="--no-pause" start http://localhost:5173
 
 echo.
-echo [OK] ZETESIS AI will now start automatically on every Windows login
-echo      and auto-restart FastAPI (port 8000) & Vite (port 5173) if stopped.
-echo      Startup script created at: %SHORTCUT_CMD%
-pause
+echo [OK] J.A.R.V.I.S. is installed in Windows Startup:
+echo      %SHORTCUT_CMD%
+echo      Ports 8000 (FastAPI) and 5173 (Vite) will auto-start on login and auto-recover if stopped.
+if /i not "%~1"=="--no-pause" pause

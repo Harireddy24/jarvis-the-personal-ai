@@ -123,6 +123,7 @@ class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=8000)
     conversation_id: Optional[int] = None
     use_web_search: bool = False
+    auto_web_search: bool = False
     speak_mode: bool = False
     document_id: Optional[int] = None
     language: Optional[str] = Field(default=None, max_length=20)
@@ -174,6 +175,13 @@ class ConversationDetailResponse(ConversationResponse):
     messages: List[MessageResponse] = []
 
 
+class ExecutedAction(BaseModel):
+    action_type: str
+    status: str = "completed"
+    summary: str
+    data: Dict[str, Any] = {}
+
+
 class ChatResponse(BaseModel):
     conversation_id: int
     conversation_title: str
@@ -185,6 +193,8 @@ class ChatResponse(BaseModel):
     follow_up_suggestions: List[str] = []
     memory_proposal: Optional[MemoryProposal] = None
     task_proposal: Optional[TaskProposal] = None
+    executed_actions: List[ExecutedAction] = []
+    auto_searched: bool = False
 
 
 # ==========================================
@@ -193,7 +203,10 @@ class ChatResponse(BaseModel):
 class WebSearchRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=1000)
     search_depth: Literal["basic", "advanced"] = "basic"
-    max_results: int = Field(default=5, ge=1, le=10)
+    max_results: int = Field(default=8, ge=1, le=15)
+    topic: Literal["general", "news", "finance"] = "general"
+    time_range: Optional[Literal["day", "week", "month", "year"]] = None
+    include_domains: Optional[List[str]] = None
 
 
 class WebSearchResponse(BaseModel):
@@ -201,10 +214,27 @@ class WebSearchResponse(BaseModel):
     verified_sources: List[SearchSource]
     verified_summary_points: List[str]
     ai_analysis_and_conclusions: str
+    sub_queries_used: List[str] = []
+    follow_up_questions: List[str] = []
     distinction_notice: str = (
         "Verified source excerpts come directly from retrieved web pages; "
         "AI Analysis & Conclusions are synthesized by the language model."
     )
+
+
+class WorkspaceSearchHit(BaseModel):
+    item_type: Literal["task", "memory", "conversation", "document", "location", "agent_run"]
+    item_id: int
+    title: str
+    snippet: str
+    section: str
+    updated_at: Optional[datetime] = None
+
+
+class WorkspaceSearchResponse(BaseModel):
+    query: str
+    total_hits: int
+    hits: List[WorkspaceSearchHit]
 
 
 class TranslationRequest(BaseModel):
@@ -284,8 +314,22 @@ class TaskResponse(BaseModel):
     priority: str
     is_completed: bool
     created_via: str
+    ai_result: Optional[str] = None
+    executed_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
+
+
+class TaskExecuteRequest(BaseModel):
+    instructions: Optional[str] = Field(default=None, max_length=2000)
+    use_web_search: bool = True
+    auto_complete: bool = True
+
+
+class TaskExecuteResponse(BaseModel):
+    task: TaskResponse
+    output: str
+    sources: List[SearchSource] = []
 
 
 # ==========================================
@@ -309,6 +353,87 @@ class DocumentQuestionRequest(BaseModel):
 class DocumentPageCitation(BaseModel):
     page: int
     excerpt: str
+
+
+# ==========================================
+# MINDVAULT Knowledge Library & Semantic Search Schemas
+# ==========================================
+class DocumentChunkResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    chunk_index: int
+    page_or_section: Optional[str] = None
+    chunk_text: str
+    token_estimate: int
+    vector_id: Optional[int] = None
+
+
+class KnowledgeDocumentResponse(BaseModel):
+    id: int
+    title: str
+    original_filename: str
+    file_format: str
+    file_size_bytes: int
+    content_hash: str
+    version: int
+    category_name: Optional[str] = None
+    tags: List[str] = []
+    keywords: List[str] = []
+    summary: Optional[str] = None
+    metadata: Dict[str, Any] = {}
+    page_count: int
+    word_count: int
+    chunk_count: int
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+
+class KnowledgeDocumentDetailResponse(KnowledgeDocumentResponse):
+    extracted_text: str
+    chunks: List[DocumentChunkResponse] = []
+
+
+class SemanticSearchRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=1000)
+    top_k: int = Field(default=8, ge=1, le=30)
+    document_id: Optional[int] = None
+    category: Optional[str] = Field(default=None, max_length=80)
+    date_from: Optional[datetime] = None
+    date_to: Optional[datetime] = None
+
+
+class SemanticSearchHitResponse(BaseModel):
+    chunk_id: int
+    document_id: int
+    document_title: str
+    filename: str
+    file_format: str
+    category: Optional[str] = None
+    page_or_section: Optional[str] = None
+    similarity_score: float
+    highlighted_snippet: str
+    chunk_text: str
+    created_at: Optional[datetime] = None
+
+
+class SemanticSearchResponse(BaseModel):
+    query: str
+    expanded_terms: List[str] = []
+    total_hits: int
+    hits: List[SemanticSearchHitResponse]
+
+
+class SearchHistoryItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    query: str
+    search_type: str
+    filters_json: Optional[Dict[str, Any]] = None
+    result_count: int
+    top_document_id: Optional[int] = None
+    created_at: datetime
 
 
 class DocumentAnswerResponse(BaseModel):
@@ -815,6 +940,9 @@ class VoiceCommandResponse(BaseModel):
         "save_memory_proposal",
         "emergency_call_proposal",
         "navigate",
+        "execute_task",
+        "complete_task",
+        "workspace_search",
     ]
     requires_confirmation: bool
     confirmation_prompt: Optional[str] = None

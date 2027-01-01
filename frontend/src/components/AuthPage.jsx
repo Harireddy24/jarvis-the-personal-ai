@@ -42,9 +42,9 @@ function GoogleGlyph() {
   );
 }
 
-export default function AuthPage() {
+export default function AuthPage({ initialMode = 'login', onBackToLanding }) {
   const { login, register, loginWithGoogle, loginWithEmailOtp, loginWithFace } = useAuth();
-  const [mode, setMode] = useState('login'); // 'login' | 'register' | 'forgot' | 'reset' | 'otp'
+  const [mode, setMode] = useState(initialMode === 'register' ? 'register' : 'login'); // 'login' | 'register' | 'forgot' | 'reset' | 'otp'
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState(
     () => localStorage.getItem(REMEMBERED_EMAIL_KEY) || ''
@@ -261,6 +261,16 @@ export default function AuthPage() {
   return (
     <div className="jarvis-grid-bg zetesis-auth-bg flex min-h-screen items-center justify-center p-4">
       <div className="jarvis-card w-full max-w-md rounded-3xl p-8 shadow-cyanGlow">
+        {onBackToLanding && (
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            className="mb-5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-cyan-300"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to home
+          </button>
+        )}
         <div className="mb-7 flex flex-col items-center text-center">
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-400 shadow-cyanGlow">
             <Cpu className="h-7 w-7 text-slate-950" />

@@ -9,7 +9,7 @@ from openai import OpenAIError
 from sqlalchemy.orm import Session
 
 from app.models import User
-from app.schemas import VoiceCommandResponse
+from app.schemas import TaskCreate, TaskUpdate, VoiceCommandResponse
 from app.services.ai_service import (
     get_openai_client,
     resolve_user_language,
@@ -17,8 +17,15 @@ from app.services.ai_service import (
 )
 from app.services.emergency_service import get_primary_emergency_contact
 from app.services.memory_service import detect_sensitive_content
-from app.services.search_service import search_web
-from app.services.task_service import list_tasks
+from app.services.search_service import search_web, search_workspace
+from app.services.task_service import (
+    create_task,
+    execute_task_with_jarvis,
+    find_task_by_reference,
+    list_tasks,
+    parse_natural_due_date,
+    update_task,
+)
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -185,6 +192,108 @@ def interpret_voice_command(
             conversation_id=conversation_id,
         )
 
+    # 2b. Execute / perform an existing task (or create & execute) by voice
+    exec_voice_match = re.match(
+        r"^(?:please\s+)?(?:perform|execute|do|run)\s+(?:my\s+)?task(?:\s+#?(\d+)|[:\s]+(.+))$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if exec_voice_match:
+        tid = exec_voice_match.group(1)
+        tquery = (exec_voice_match.group(2) or "").strip()
+        target = find_task_by_reference(
+            db,
+            user.id,
+            task_id=int(tid) if tid else None,
+            query=tquery,
+        )
+        if not target and tquery:
+            target = create_task(
+                db,
+                user.id,
+                TaskCreate(
+                    title=tquery[:255],
+                    description="Created and executed via voice command",
+                    due_date=parse_natural_due_date(tquery),
+                    priority="medium",
+                    created_via="voice",
+                ),
+            )
+        if target:
+            executed_task, deliverable, sources = execute_task_with_jarvis(
+                db=db,
+                user=user,
+                task_id=target.id,
+                instructions=cleaned,
+                use_web_search=True,
+                auto_complete=True,
+            )
+            return VoiceCommandResponse(
+                transcript=cleaned,
+                language=active_lang,
+                detected_intent="execute_task",
+                requires_confirmation=False,
+                proposed_action={"task_id": executed_task.id, "title": executed_task.title},
+                spoken_response=f"Completed task '{executed_task.title}'.\n\n{deliverable}",
+                conversation_id=conversation_id,
+                sources=sources,
+            )
+
+    # 2c. Complete / mark task done by voice
+    complete_voice_match = re.match(
+        r"^(?:please\s+)?(?:complete|finish)\s+(?:my\s+)?task(?:\s+#?(\d+)|[:\s]+(.+))$",
+        cleaned,
+        re.IGNORECASE,
+    ) or re.match(
+        r"^(?:please\s+)?(?:mark|set)\s+(?:task\s+)?(?:#?(\d+)|(.+?))\s+(?:as\s+)?(?:done|complete|completed|finished)$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if complete_voice_match:
+        tid = complete_voice_match.group(1)
+        tquery = (complete_voice_match.group(2) or "").strip()
+        target = find_task_by_reference(
+            db,
+            user.id,
+            task_id=int(tid) if tid else None,
+            query=tquery,
+        )
+        if target:
+            updated = update_task(db, user.id, target.id, TaskUpdate(is_completed=True))
+            return VoiceCommandResponse(
+                transcript=cleaned,
+                language=active_lang,
+                detected_intent="complete_task",
+                requires_confirmation=False,
+                proposed_action={"task_id": updated.id, "title": updated.title},
+                spoken_response=f"Marked task '{updated.title}' as completed.",
+                conversation_id=conversation_id,
+            )
+
+    # 2d. Search personal workspace (tasks, PDFs, memories, chats) by voice
+    ws_match = re.match(
+        r"^(?:please\s+)?(?:search\s+(?:my\s+)?workspace(?:\s+for)?|find\s+in\s+my\s+(?:notes|files|workspace|memories))\s+(.+)$",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if ws_match:
+        q = ws_match.group(1).strip()
+        ws_res = search_workspace(db, user.id, q, limit=6)
+        if not ws_res.hits:
+            spoken = f"No workspace matches found for '{q}'."
+        else:
+            lines = "\n".join(f"- {h.title}: {h.snippet}" for h in ws_res.hits[:5])
+            spoken = f"Found {ws_res.total_hits} workspace match(es) for '{q}':\n{lines}"
+        return VoiceCommandResponse(
+            transcript=cleaned,
+            language=active_lang,
+            detected_intent="workspace_search",
+            requires_confirmation=False,
+            proposed_action={"query": q, "count": ws_res.total_hits},
+            spoken_response=spoken,
+            conversation_id=conversation_id,
+        )
+
     # 3. List upcoming tasks (read-only)
     if re.search(r"\b(what\s+are\s+my\s+tasks|list\s+my\s+tasks|show\s+my\s+tasks|upcoming\s+tasks)\b", lowered):
         tasks = list_tasks(db, user.id, status_filter="pending", upcoming_only=False)
@@ -238,15 +347,15 @@ def interpret_voice_command(
 
     # 5. Real-time web search intent
     is_search_intent = bool(
-        re.match(r"^(?:search(?:\s+the\s+web)?\s+for|look\s+up|find\s+latest|research)\s+", lowered)
+        re.match(r"^(?:search(?:\s+the\s+web)?\s+for|look\s+up|find\s+latest|research|compare)\s+", lowered)
         or any(
             phrase in lowered
-            for phrase in ["latest news", "latest ai", "current ", "today's ", "recent developments"]
+            for phrase in ["latest news", "latest ai", "current ", "today's ", "recent developments", " vs "]
         )
     )
 
     if is_search_intent:
-        sources = search_web(query=cleaned, search_depth="basic", max_results=4)
+        sources = search_web(query=cleaned, search_depth="basic", max_results=6)
         chat_result = run_assistant_chat(
             db=db,
             user=user,

@@ -1,6 +1,7 @@
 """Authentication and user preferences routes."""
 
 from fastapi import APIRouter, Depends, status
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -37,6 +38,8 @@ from app.services.authentication_service import (
     register_user,
     request_password_reset,
     reset_password,
+    revoke_access_token,
+    security_scheme,
     send_change_password_code,
     send_email_login_otp,
     update_user_preferences,
@@ -102,6 +105,18 @@ def login(payload: UserLogin, db: Session = Depends(get_db)):
     user = authenticate_user(db, payload)
     token = create_access_token(user.id, user.email, remember_me=payload.remember_me)
     return TokenResponse(access_token=token, user=UserResponse.model_validate(user))
+
+
+@router.post("/logout")
+def logout_session(
+    credentials: HTTPAuthorizationCredentials = Depends(security_scheme),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Revoke the active JWT token and close the authenticated session."""
+    if credentials and credentials.credentials:
+        revoke_access_token(db, credentials.credentials)
+    return {"message": f"Session closed cleanly for {current_user.email}."}
 
 
 @router.post("/forgot-password", response_model=ForgotPasswordResponse)

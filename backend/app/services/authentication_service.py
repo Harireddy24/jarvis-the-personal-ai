@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import EmailLoginCode, PasswordResetToken, User
+from app.models import EmailLoginCode, PasswordResetToken, RevokedToken, User
 from app.schemas import UserLogin, UserPreferencesUpdate, UserRegister
 from app.utils.logger import get_logger
 
@@ -58,6 +58,7 @@ def create_access_token(
     payload = {
         "sub": str(user_id),
         "email": email,
+        "jti": secrets.token_hex(12),
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }
@@ -220,6 +221,24 @@ def authenticate_with_google(db: Session, credential: str) -> User:
     return user
 
 
+def revoke_access_token(db: Session, raw_token: str) -> None:
+    """Persistently blacklist a signed JWT token until expiration."""
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    existing = db.query(RevokedToken).filter(RevokedToken.token_hash == token_hash).first()
+    if existing:
+        return
+    expires_at = None
+    try:
+        claims = decode_access_token(raw_token)
+        exp_ts = claims.get("exp")
+        if exp_ts:
+            expires_at = datetime.fromtimestamp(int(exp_ts), tz=timezone.utc)
+    except HTTPException:
+        pass
+    db.add(RevokedToken(token_hash=token_hash, expires_at=expires_at))
+    db.commit()
+
+
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
     db: Session = Depends(get_db),
@@ -229,6 +248,13 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication credentials were not provided.",
+        )
+    token_hash = hashlib.sha256(credentials.credentials.encode("utf-8")).hexdigest()
+    revoked = db.query(RevokedToken).filter(RevokedToken.token_hash == token_hash).first()
+    if revoked:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session has been logged out. Please sign in again.",
         )
     claims = decode_access_token(credentials.credentials)
     user_id = claims.get("sub")

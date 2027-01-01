@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Check,
+  CheckCircle2,
   Copy,
   ExternalLink,
   FileText,
@@ -39,16 +40,16 @@ const GEMINI_SUGGESTION_CARDS = [
     icon: Sparkles,
   },
   {
-    title: 'Create a Smart Task',
-    prompt: 'Remind me to review the project deployment checklist tomorrow',
+    title: 'Break Down Goal into Tasks',
+    prompt: 'Break down preparing for my full-stack AI interview into tasks',
     webSearch: false,
     icon: Bot,
   },
   {
-    title: 'Save a Preference',
-    prompt: 'Remember that I prefer concise bullet-point technical summaries',
-    webSearch: false,
-    icon: FileText,
+    title: 'Perform a Task for Me',
+    prompt: 'Perform task: Research top 5 Python FastAPI best practices for production',
+    webSearch: true,
+    icon: Sparkles,
   },
 ];
 
@@ -62,7 +63,7 @@ export default function AssistantView({
   const [messages, setMessages] = useState([]);
   const [conversationTitle, setConversationTitle] = useState('New Conversation');
   const [input, setInput] = useState('');
-  const [useWebSearch, setUseWebSearch] = useState(false);
+  const [searchMode, setSearchMode] = useState('auto'); // 'auto' | 'on' | 'off'
   const [selectedLang, setSelectedLang] = useState(
     user?.voice_preferences?.language || 'en-US'
   );
@@ -121,7 +122,8 @@ export default function AssistantView({
     const text = (textOverride ?? input).trim();
     if (!text || loading) return;
 
-    const webFlag = webOverride !== undefined ? webOverride : useWebSearch;
+    const forceWeb = webOverride !== undefined ? Boolean(webOverride) : searchMode === 'on';
+    const allowAutoWeb = webOverride !== undefined ? Boolean(webOverride) : searchMode === 'auto';
     setError('');
     setInput('');
     setFollowUps([]);
@@ -139,7 +141,8 @@ export default function AssistantView({
       const res = await api.chat({
         message: text,
         conversation_id: activeConversationId || null,
-        use_web_search: webFlag,
+        use_web_search: forceWeb,
+        auto_web_search: allowAutoWeb,
         speak_mode: false,
         document_id: attachedDoc?.id || null,
         language: selectedLang,
@@ -147,10 +150,15 @@ export default function AssistantView({
 
       onConversationChange(res.conversation_id);
       setConversationTitle(res.conversation_title);
+      const enrichedAssistantMsg = {
+        ...res.assistant_message,
+        executed_actions: res.executed_actions || [],
+        auto_searched: Boolean(res.auto_searched),
+      };
       setMessages((prev) => [
         ...prev.filter((m) => m.id !== tempUserMsg.id),
         res.user_message,
-        res.assistant_message,
+        enrichedAssistantMsg,
       ]);
       setFollowUps(res.follow_up_suggestions || []);
 
@@ -385,10 +393,27 @@ export default function AssistantView({
                   >
                     <div className="whitespace-pre-wrap">{msg.content}</div>
 
+                    {!isUser && msg.executed_actions && msg.executed_actions.length > 0 && (
+                      <div className="mt-3 space-y-1.5 border-t border-slate-800 pt-2.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                          Tasks &amp; Actions Performed
+                        </p>
+                        {msg.executed_actions.map((act, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-200"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                            <span>{act.summary}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {!isUser && msg.sources && msg.sources.length > 0 && (
                       <div className="mt-3 border-t border-slate-800 pt-2.5">
                         <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-cyan-400">
-                          Verified Web Sources
+                          {msg.auto_searched ? 'Auto Live Web Search Sources' : 'Verified Web Sources'}
                         </p>
                         <div className="flex flex-wrap gap-1.5">
                           {msg.sources.map((src, idx) => (
@@ -556,15 +581,26 @@ export default function AssistantView({
 
           <button
             type="button"
-            onClick={() => setUseWebSearch((v) => !v)}
+            onClick={() =>
+              setSearchMode((prev) =>
+                prev === 'auto' ? 'on' : prev === 'on' ? 'off' : 'auto'
+              )
+            }
+            title="Cycle live web search mode: Auto (smart detection), Always ON, or OFF"
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-              useWebSearch
+              searchMode !== 'off'
                 ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
                 : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
             }`}
           >
             <Globe className="h-3.5 w-3.5" />
-            <span>Search: {useWebSearch ? 'ON' : 'OFF'}</span>
+            <span>
+              {searchMode === 'auto'
+                ? 'Search: Auto'
+                : searchMode === 'on'
+                ? 'Search: ON'
+                : 'Search: OFF'}
+            </span>
           </button>
 
           <input

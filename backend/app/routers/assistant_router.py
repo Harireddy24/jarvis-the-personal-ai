@@ -19,7 +19,11 @@ from app.services.ai_service import run_assistant_chat
 from app.services.authentication_service import get_current_user
 from app.services.document_service import get_user_document
 from app.services.memory_service import search_conversations
-from app.services.search_service import search_web
+from app.services.search_service import (
+    is_tavily_configured,
+    search_web,
+    should_auto_search,
+)
 
 router = APIRouter(prefix="/api/assistant", tags=["AI Assistant"])
 
@@ -31,8 +35,15 @@ def chat(
     current_user: User = Depends(get_current_user),
 ):
     sources = None
+    auto_searched = False
     if payload.use_web_search:
-        sources = search_web(query=payload.message, search_depth="basic", max_results=4)
+        sources = search_web(query=payload.message, search_depth="basic", max_results=6)
+    elif payload.auto_web_search and should_auto_search(payload.message) and is_tavily_configured():
+        try:
+            sources = search_web(query=payload.message, search_depth="basic", max_results=5)
+            auto_searched = bool(sources)
+        except Exception:
+            sources = None
 
     attached_doc = None
     if payload.document_id is not None:
@@ -60,6 +71,8 @@ def chat(
         follow_up_suggestions=result["follow_up_suggestions"],
         memory_proposal=result["memory_proposal"],
         task_proposal=result["task_proposal"],
+        executed_actions=result.get("executed_actions", []),
+        auto_searched=auto_searched,
     )
 
 

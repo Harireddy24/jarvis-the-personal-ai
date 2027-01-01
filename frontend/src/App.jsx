@@ -187,7 +187,12 @@ function JarvisWorkspace() {
             />
           )}
           {activeSection === 'translator' && <TranslatorView user={user} />}
-          {activeSection === 'research' && <ResearchView />}
+          {activeSection === 'research' && (
+            <ResearchView
+              onNavigate={setActiveSection}
+              onOpenConversation={handleOpenConversation}
+            />
+          )}
           {activeSection === 'documents' && <DocumentsView />}
           {activeSection === 'career' && <CareerView />}
           {activeSection === 'locations' && <LocationsView />}

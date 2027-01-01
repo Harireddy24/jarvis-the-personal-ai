@@ -1,6 +1,7 @@
 """Integration tests for ZETESIS AI FastAPI backend."""
 
 import os
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -1202,3 +1203,179 @@ def test_face_recognition_enroll_login_and_disable(client: TestClient):
         json={"email": "faceuser@stark.dev", "descriptor": base_vec},
     )
     assert after_remove.status_code == 404
+
+
+def test_deep_multi_query_search_and_workspace_search(client: TestClient):
+    headers = register_and_get_headers(client, "searcher@stark.dev")
+
+    # Seed workspace items
+    t_resp = client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Benchmark Qdrant vs pgvector", "description": "Vector search latency test"},
+    )
+    assert t_resp.status_code == 201
+
+    m_resp = client.post(
+        "/api/memories",
+        headers=headers,
+        json={"category": "preference", "content": "Prefer Qdrant for vector search demos.", "is_approved": True},
+    )
+    assert m_resp.status_code == 201
+
+    # 1. Workspace search returns categorized hits across tasks & memories
+    ws = client.get("/api/research/workspace?q=Qdrant", headers=headers)
+    assert ws.status_code == 200, ws.text
+    ws_data = ws.json()
+    assert ws_data["total_hits"] >= 2
+    hit_types = {h["item_type"] for h in ws_data["hits"]}
+    assert "task" in hit_types and "memory" in hit_types
+
+    # 2. Deep multi-query search merges & deduplicates results across sub-queries
+    fake_tavily_results = {
+        "results": [
+            {
+                "title": "Qdrant Official Docs",
+                "url": "https://qdrant.tech/documentation/",
+                "content": "Qdrant is a high-performance vector database written in Rust.",
+                "raw_content": "Qdrant is a high-performance vector database written in Rust. " * 60,
+                "score": 0.94,
+            },
+            {
+                "title": "pgvector GitHub",
+                "url": "https://github.com/pgvector/pgvector",
+                "content": "Open-source vector similarity search for Postgres.",
+                "raw_content": "Open-source vector similarity search for Postgres. " * 60,
+                "score": 0.91,
+            },
+        ]
+    }
+
+    class FakeTavilyClient:
+        def __init__(self):
+            self.search_calls = []
+
+        def search(self, **kwargs):
+            self.search_calls.append(kwargs)
+            return fake_tavily_results
+
+    fake_tavily_client = FakeTavilyClient()
+    with (
+        patch("app.services.search_service.get_tavily_client", return_value=fake_tavily_client),
+        patch(
+            "app.services.search_service.generate_chat_completion",
+            side_effect=[
+                '{"queries": ["Qdrant vs pgvector benchmark", "Qdrant key features"]}',
+                '{"verified_summary_points": ["[1] Qdrant is written in Rust.", "[2] pgvector runs on Postgres."], "ai_analysis_and_conclusions": "Both excel depending on scale.", "follow_up_questions": ["Qdrant memory usage?"]}',
+            ],
+        ) as generate,
+    ):
+        res = client.post(
+            "/api/research/search",
+            headers=headers,
+            json={
+                "query": "Compare Qdrant vs pgvector",
+                "search_depth": "advanced",
+                "topic": "general",
+                "time_range": "month",
+                "max_results": 8,
+            },
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert len(body["sub_queries_used"]) >= 2
+        assert len(body["verified_sources"]) == 2
+        assert body["follow_up_questions"] == ["Qdrant memory usage?"]
+        assert all(call["include_raw_content"] is True for call in fake_tavily_client.search_calls)
+        assert max(len(source["snippet"]) for source in body["verified_sources"]) == 2600
+        assert generate.call_args_list[0].kwargs["max_tokens"] == 320
+        assert generate.call_args_list[1].kwargs["max_tokens"] == 2800
+
+
+def test_jarvis_performs_tasks_from_tasks_view_chat_and_voice(client: TestClient):
+    headers = register_and_get_headers(client, "executor@stark.dev")
+
+    # 1. Create a task and execute it via /api/tasks/{id}/execute
+    created = client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Draft investor status update email", "priority": "high"},
+    )
+    assert created.status_code == 201
+    task_id = created.json()["id"]
+
+    with (
+        patch("app.services.search_service.is_tavily_configured", return_value=False),
+        patch(
+            "app.services.ai_service.generate_chat_completion",
+            return_value="Subject: Weekly Milestone Update\n\nHi Team, all Q4 deliverables are on track.",
+        ),
+    ):
+        exec_resp = client.post(
+            f"/api/tasks/{task_id}/execute",
+            headers=headers,
+            json={"use_web_search": True, "auto_complete": True},
+        )
+        assert exec_resp.status_code == 200, exec_resp.text
+        exec_body = exec_resp.json()
+        assert exec_body["task"]["is_completed"] is True
+        assert "Weekly Milestone Update" in exec_body["task"]["ai_result"]
+        assert exec_body["task"]["executed_at"] is not None
+
+    # 2. Create, perform, break down, and complete tasks directly through AI Chat
+    with (
+        patch("app.services.search_service.is_tavily_configured", return_value=False),
+        patch(
+            "app.services.ai_service.generate_chat_completion",
+            return_value="Task completed and verified!",
+        ),
+    ):
+        chat_create = client.post(
+            "/api/assistant/chat",
+            headers=headers,
+            json={"message": "Create a high priority task to finalize slides tomorrow"},
+        )
+        assert chat_create.status_code == 200, chat_create.text
+        c_data = chat_create.json()
+        assert any(a["action_type"] == "task_created" for a in c_data["executed_actions"])
+
+        new_tid = c_data["executed_actions"][0]["data"]["task_id"]
+
+        chat_exec = client.post(
+            "/api/assistant/chat",
+            headers=headers,
+            json={"message": f"Perform task #{new_tid}"},
+        )
+        assert chat_exec.status_code == 200, chat_exec.text
+        assert any(a["action_type"] == "task_executed" for a in chat_exec.json()["executed_actions"])
+
+    # 3. Perform and search workspace via Voice
+    voice_create = client.post(
+        "/api/tasks",
+        headers=headers,
+        json={"title": "Prepare demo script", "priority": "medium"},
+    )
+    assert voice_create.status_code == 201
+    v_tid = voice_create.json()["id"]
+
+    with patch(
+        "app.services.ai_service.generate_chat_completion",
+        return_value="Demo Script Ready: Welcome to ZETESIS AI.",
+    ):
+        v_exec = client.post(
+            "/api/voice/command",
+            headers=headers,
+            json={"transcript": f"Perform task #{v_tid}"},
+        )
+        assert v_exec.status_code == 200, v_exec.text
+        assert v_exec.json()["detected_intent"] == "execute_task"
+        assert "Completed task" in v_exec.json()["spoken_response"]
+
+    v_ws = client.post(
+        "/api/voice/command",
+        headers=headers,
+        json={"transcript": "Search workspace for investor"},
+    )
+    assert v_ws.status_code == 200, v_ws.text
+    assert v_ws.json()["detected_intent"] == "workspace_search"
+    assert v_ws.json()["proposed_action"]["count"] >= 1

@@ -1,4 +1,4 @@
-"""Personal task manager routes."""
+"""Personal task manager & AI task execution routes."""
 
 from typing import List
 
@@ -7,11 +7,18 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import User
-from app.schemas import TaskCreate, TaskResponse, TaskUpdate
+from app.schemas import (
+    TaskCreate,
+    TaskExecuteRequest,
+    TaskExecuteResponse,
+    TaskResponse,
+    TaskUpdate,
+)
 from app.services.authentication_service import get_current_user
 from app.services.task_service import (
     create_task,
     delete_task,
+    execute_task_with_jarvis,
     list_tasks,
     update_task,
 )
@@ -51,6 +58,29 @@ def edit_task(
     current_user: User = Depends(get_current_user),
 ):
     return update_task(db, current_user.id, task_id, payload)
+
+
+@router.post("/{task_id}/execute", response_model=TaskExecuteResponse)
+def execute_task(
+    task_id: int,
+    payload: TaskExecuteRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Have ZETESIS AI perform a task, optionally using live web search, and store the result."""
+    task, output, sources = execute_task_with_jarvis(
+        db=db,
+        user=current_user,
+        task_id=task_id,
+        instructions=payload.instructions,
+        use_web_search=payload.use_web_search,
+        auto_complete=payload.auto_complete,
+    )
+    return TaskExecuteResponse(
+        task=TaskResponse.model_validate(task),
+        output=output,
+        sources=sources,
+    )
 
 
 @router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)

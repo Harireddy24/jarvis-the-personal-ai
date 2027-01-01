@@ -16,6 +16,7 @@ from app.services.authentication_service import get_current_user
 from app.services.document_service import (
     answer_document_question,
     delete_document,
+    get_user_document,
     list_documents,
     process_and_store_pdf,
     summarize_document,
@@ -39,6 +40,15 @@ async def upload_pdf(
     current_user: User = Depends(get_current_user),
 ):
     return await process_and_store_pdf(db, current_user.id, file)
+
+
+@router.get("/{document_id}", response_model=DocumentResponse)
+def get_pdf_detail(
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return get_user_document(db, current_user.id, document_id)
 
 
 @router.post("/{document_id}/summarize", response_model=DocumentResponse)

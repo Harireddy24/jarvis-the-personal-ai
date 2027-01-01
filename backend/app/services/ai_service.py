@@ -9,13 +9,24 @@ from openai import OpenAI, OpenAIError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Conversation, Message, SavedLocation, UploadedDocument, User
+from app.models import Conversation, Message, SavedLocation, Task, UploadedDocument, User
 from app.schemas import (
+    ExecutedAction,
     MemoryProposal,
     SearchSource,
+    TaskCreate,
     TaskProposal,
+    TaskUpdate,
 )
 from app.services.memory_service import detect_sensitive_content, get_relevant_memories
+from app.services.task_service import (
+    create_task,
+    execute_task_with_jarvis,
+    find_task_by_reference,
+    list_tasks,
+    parse_natural_due_date,
+    update_task,
+)
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -142,6 +153,236 @@ def generate_chat_completion(
         ) from exc
 
 
+def _extract_priority(lowered: str) -> str:
+    if any(w in lowered for w in ["urgent", "asap", "high priority", "important", "critical"]):
+        return "high"
+    if any(w in lowered for w in ["low priority", "whenever", "someday"]):
+        return "low"
+    return "medium"
+
+
+def _perform_direct_chat_actions(
+    db: Session,
+    user: User,
+    user_text: str,
+) -> Tuple[List[ExecutedAction], List[SearchSource], str]:
+    """
+    Detect explicit user commands in chat to create, break down, complete, or execute
+    personal tasks and perform them against the real database.
+    Returns (executed_actions, action_sources, extra_context_for_llm).
+    """
+    text = user_text.strip()
+    lowered = text.lower()
+    actions: List[ExecutedAction] = []
+    action_sources: List[SearchSource] = []
+    context_notes: List[str] = []
+
+    # 1. Perform / Execute an existing task (or create & execute on the spot)
+    exec_match = re.match(
+        r"^(?:please\s+)?(?:perform|execute|do|run)\s+(?:my\s+)?task(?:\s+#?(\d+)|[:\s]+(.+))?$",
+        text,
+        re.IGNORECASE,
+    )
+    if exec_match and (exec_match.group(1) or exec_match.group(2)):
+        task_id_raw = exec_match.group(1)
+        task_query = (exec_match.group(2) or "").strip()
+        target = find_task_by_reference(
+            db,
+            user.id,
+            task_id=int(task_id_raw) if task_id_raw else None,
+            query=task_query,
+        )
+        created_new = False
+        if not target and task_query:
+            target = create_task(
+                db,
+                user.id,
+                TaskCreate(
+                    title=task_query[:255],
+                    description="Created and executed automatically by ZETESIS AI",
+                    due_date=parse_natural_due_date(task_query),
+                    priority=_extract_priority(lowered),
+                    created_via="text",
+                ),
+            )
+            created_new = True
+
+        if target:
+            executed_task, deliverable, exec_sources = execute_task_with_jarvis(
+                db=db,
+                user=user,
+                task_id=target.id,
+                instructions=user_text,
+                use_web_search=True,
+                auto_complete=True,
+            )
+            action_sources.extend(exec_sources)
+            summary_prefix = "Created and performed" if created_new else "Performed"
+            actions.append(
+                ExecutedAction(
+                    action_type="task_executed",
+                    status="completed",
+                    summary=f"{summary_prefix} task #{executed_task.id}: '{executed_task.title}'",
+                    data={"task_id": executed_task.id, "title": executed_task.title},
+                )
+            )
+            context_notes.append(
+                f"TASK EXECUTED SUCCESSFULLY (Task #{executed_task.id}: '{executed_task.title}', "
+                f"marked completed). Generated deliverable:\n{deliverable}"
+            )
+            return actions, action_sources, "\n\n".join(context_notes)
+
+    # 2. Complete / Mark task done
+    complete_match = re.match(
+        r"^(?:please\s+)?(?:complete|finish|close)\s+(?:my\s+)?task(?:\s+#?(\d+)|[:\s]+(.+))$",
+        text,
+        re.IGNORECASE,
+    ) or re.match(
+        r"^(?:please\s+)?(?:mark|set)\s+(?:task\s+)?(?:#?(\d+)|(.+?))\s+(?:as\s+)?(?:done|complete|completed|finished)$",
+        text,
+        re.IGNORECASE,
+    )
+    if complete_match:
+        tid = complete_match.group(1)
+        tquery = (complete_match.group(2) or "").strip()
+        target = find_task_by_reference(
+            db,
+            user.id,
+            task_id=int(tid) if tid else None,
+            query=tquery,
+        )
+        if target:
+            updated = update_task(db, user.id, target.id, TaskUpdate(is_completed=True))
+            actions.append(
+                ExecutedAction(
+                    action_type="task_completed",
+                    status="completed",
+                    summary=f"Marked task #{updated.id} '{updated.title}' as completed",
+                    data={"task_id": updated.id, "title": updated.title},
+                )
+            )
+            context_notes.append(
+                f"ACTION PERFORMED: Marked task #{updated.id} ('{updated.title}') as completed."
+            )
+            return actions, action_sources, "\n\n".join(context_notes)
+
+    # 3. Break down a goal into multiple actionable tasks in DB
+    breakdown_match = re.match(
+        r"^(?:please\s+)?(?:break\s+down|create\s+tasks\s+for|plan\s+tasks\s+for|generate\s+tasks\s+for)\s+(.+?)(?:\s+into\s+tasks)?$",
+        text,
+        re.IGNORECASE,
+    )
+    if breakdown_match:
+        goal = breakdown_match.group(1).strip().rstrip(".")
+        sub_titles: List[str] = []
+        try:
+            raw = generate_chat_completion(
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "Return valid JSON with key 'tasks': an array of 3-5 concise, actionable "
+                            "task title strings (max 90 chars each) to accomplish the user's goal."
+                        ),
+                    },
+                    {"role": "user", "content": f"Goal: {goal}"},
+                ],
+                temperature=0.3,
+                max_tokens=300,
+                response_format={"type": "json_object"},
+            )
+            parsed = parse_json_response(raw)
+            sub_titles = [
+                str(t).strip()[:255]
+                for t in parsed.get("tasks", [])
+                if isinstance(t, str) and len(t.strip()) >= 3
+            ][:5]
+        except Exception:
+            sub_titles = []
+
+        if not sub_titles:
+            sub_titles = [
+                f"Define scope & requirements for {goal}"[:255],
+                f"Build core implementation for {goal}"[:255],
+                f"Test and verify {goal}"[:255],
+            ]
+
+        created_items = []
+        due_hint = parse_natural_due_date(goal)
+        prio = _extract_priority(lowered)
+        for stitle in sub_titles:
+            t = create_task(
+                db,
+                user.id,
+                TaskCreate(
+                    title=stitle,
+                    description=f"Auto-generated subtask for goal: {goal}",
+                    due_date=due_hint,
+                    priority=prio,
+                    created_via="text",
+                ),
+            )
+            created_items.append({"id": t.id, "title": t.title})
+
+        actions.append(
+            ExecutedAction(
+                action_type="tasks_created_batch",
+                status="completed",
+                summary=f"Created {len(created_items)} tasks for '{goal}'",
+                data={"tasks": created_items},
+            )
+        )
+        listed = "\n".join(f"- #{item['id']}: {item['title']}" for item in created_items)
+        context_notes.append(
+            f"ACTIONS PERFORMED: Created {len(created_items)} tasks in the user's task manager:\n{listed}"
+        )
+        return actions, action_sources, "\n\n".join(context_notes)
+
+    # 4. Direct task creation from explicit chat command
+    create_match = re.match(
+        r"^(?:please\s+)?(?:add\s+(?:a\s+)?(?:(?:high|medium|low)\s+priority\s+)?task(?:\s+to)?|"
+        r"create\s+(?:a\s+)?(?:(?:high|medium|low)\s+priority\s+)?task(?:\s+to)?|"
+        r"schedule\s+(?:a\s+)?task(?:\s+to)?|"
+        r"remind\s+me\s+to|todo:?)\s+(.+)$",
+        text,
+        re.IGNORECASE,
+    )
+    if create_match:
+        title = create_match.group(1).strip().rstrip(".")
+        priority = _extract_priority(lowered)
+        due_date = parse_natural_due_date(text)
+        created = create_task(
+            db,
+            user.id,
+            TaskCreate(
+                title=title[:255],
+                description="Created automatically by ZETESIS AI from chat",
+                due_date=due_date,
+                priority=priority,
+                created_via="text",
+            ),
+        )
+        actions.append(
+            ExecutedAction(
+                action_type="task_created",
+                status="completed",
+                summary=f"Created task #{created.id}: '{created.title}' ({created.priority})",
+                data={
+                    "task_id": created.id,
+                    "title": created.title,
+                    "priority": created.priority,
+                    "due_date": created.due_date.isoformat() if created.due_date else None,
+                },
+            )
+        )
+        due_str = f", due {created.due_date.isoformat()}" if created.due_date else ""
+        context_notes.append(
+            f"ACTION PERFORMED: Created real task #{created.id} ('{created.title}', priority={created.priority}{due_str}) in My Tasks."
+        )
+
+    return actions, action_sources, "\n\n".join(context_notes)
+
+
 def detect_action_proposals(
     user_message: str,
 ) -> Tuple[Optional[MemoryProposal], Optional[TaskProposal]]:
@@ -168,20 +409,6 @@ def detect_action_proposals(
             content=fact,
             is_sensitive=is_sensitive,
             reason="Detected explicit request to remember personal context.",
-        )
-
-    task_match = re.match(
-        r"^(?:please\s+)?(?:add\s+(?:a\s+)?task|create\s+(?:a\s+)?task|remind\s+me\s+to|todo:?)\s+(.+)$",
-        text,
-        re.IGNORECASE,
-    )
-    if task_match:
-        title = task_match.group(1).strip().rstrip(".")
-        priority = "high" if any(w in lowered for w in ["urgent", "asap", "high priority"]) else "medium"
-        task_proposal = TaskProposal(
-            title=title[:255],
-            description="Proposed from assistant conversation",
-            priority=priority,
         )
 
     return memory_proposal, task_proposal
@@ -278,8 +505,31 @@ def run_assistant_chat(
     history_rows.reverse()
 
     memories = get_relevant_memories(db, user.id, user_text, limit=6)
+    executed_actions, action_sources, action_context = _perform_direct_chat_actions(
+        db, user, user_text
+    )
+    merged_sources: List[SearchSource] = list(sources or [])
+    seen_action_urls = {s.url for s in merged_sources}
+    for s in action_sources:
+        if s.url not in seen_action_urls:
+            merged_sources.append(s)
+            seen_action_urls.add(s.url)
+
+    pending_tasks = list_tasks(db, user.id, status_filter="pending")
 
     system_sections = [JARVIS_SYSTEM_PROMPT, f"Authenticated user: {user.full_name}."]
+    if pending_tasks:
+        task_lines = "\n".join(
+            f"- #{t.id}: {t.title} [priority={t.priority}"
+            + (f", due={t.due_date.strftime('%Y-%m-%d %H:%M')}" if t.due_date else "")
+            + "]"
+            for t in pending_tasks[:10]
+        )
+        system_sections.append(f"User's current pending tasks:\n{task_lines}")
+    if action_context:
+        system_sections.append(
+            f"Completed System Actions during this turn (report these accurately to the user):\n{action_context}"
+        )
     if not active_lang.lower().startswith("en"):
         system_sections.append(
             f"Preferred response language: {lang_label} ({active_lang}). "
@@ -314,9 +564,9 @@ def run_assistant_chat(
         )
 
     verified_facts: List[str] = []
-    if sources:
+    if merged_sources:
         source_blocks = []
-        for idx, src in enumerate(sources, start=1):
+        for idx, src in enumerate(merged_sources, start=1):
             source_blocks.append(
                 f"[{idx}] Title: {src.title}\nURL: {src.url}\nExcerpt: {src.snippet}"
             )
@@ -344,7 +594,7 @@ def run_assistant_chat(
         content=user_text,
         sources=None,
     )
-    serialized_sources = [s.model_dump() for s in sources] if sources else None
+    serialized_sources = [s.model_dump() for s in merged_sources] if merged_sources else None
     assistant_msg = Message(
         conversation_id=conv.id,
         role="assistant",
@@ -362,14 +612,14 @@ def run_assistant_chat(
     memory_proposal, task_proposal = detect_action_proposals(user_text)
 
     ai_conclusions = assistant_text
-    if sources and "AI Analysis" in assistant_text:
+    if merged_sources and "AI Analysis" in assistant_text:
         parts = re.split(r"AI[\s-]*(?:Generated\s*)?Analysis(?:\s*&\s*Conclusions)?[:\s]*", assistant_text, maxsplit=1, flags=re.I)
         if len(parts) > 1:
             ai_conclusions = parts[1].strip()
 
     follow_ups = build_follow_up_suggestions(
         user_text,
-        has_sources=bool(sources),
+        has_sources=bool(merged_sources),
         has_document=attached_document is not None,
     )
 
@@ -377,12 +627,13 @@ def run_assistant_chat(
         "conversation": conv,
         "user_message": user_msg,
         "assistant_message": assistant_msg,
-        "sources": sources or [],
+        "sources": merged_sources,
         "verified_facts": verified_facts,
-        "ai_conclusions": ai_conclusions if sources else "",
+        "ai_conclusions": ai_conclusions if merged_sources else "",
         "follow_up_suggestions": follow_ups,
         "memory_proposal": memory_proposal,
-        "task_proposal": task_proposal,
+        "task_proposal": None if executed_actions else task_proposal,
+        "executed_actions": executed_actions,
     }
 
 

@@ -5,10 +5,15 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.agents.data_analyst import get_user_dataset
 from app.database import SessionLocal
 from app.models import Task, User
-from app.services.ai_service import generate_chat_completion, resolve_user_language
+from app.schemas import TaskCreate
+from app.services.ai_service import (
+    generate_chat_completion,
+    parse_json_response,
+    resolve_user_language,
+)
 from app.services.memory_service import get_relevant_memories, search_conversations
 from app.services.search_service import research_topic
-from app.services.task_service import list_tasks
+from app.services.task_service import create_task, list_tasks, parse_natural_due_date
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -80,7 +85,52 @@ def _execute_personal_assistant_agent(
     user: User, instructions: str, shared_context: str
 ) -> Tuple[str, Dict[str, Any]]:
     db = SessionLocal()
+    created_tasks: List[Dict[str, Any]] = []
     try:
+        lowered_inst = instructions.lower()
+        if any(kw in lowered_inst for kw in ["create task", "add task", "schedule task", "todo", "action items", "break down"]):
+            try:
+                raw_tasks = generate_chat_completion(
+                    [
+                        {
+                            "role": "system",
+                            "content": (
+                                "Extract 1 to 3 concrete task titles as JSON {\"tasks\": [\"...\"]} "
+                                "to save for the user based on their instructions."
+                            ),
+                        },
+                        {
+                            "role": "user",
+                            "content": f"Instructions: {instructions}\nContext: {shared_context[:1500]}",
+                        },
+                    ],
+                    temperature=0.2,
+                    max_tokens=200,
+                    response_format={"type": "json_object"},
+                )
+                parsed = parse_json_response(raw_tasks)
+                titles = [
+                    str(t).strip()[:255]
+                    for t in parsed.get("tasks", [])
+                    if isinstance(t, str) and len(t.strip()) >= 3
+                ][:3]
+            except Exception:
+                titles = []
+
+            for ttitle in titles:
+                new_t = create_task(
+                    db,
+                    user.id,
+                    TaskCreate(
+                        title=ttitle,
+                        description="Created autonomously by Personal Assistant Agent",
+                        due_date=parse_natural_due_date(instructions),
+                        priority="medium",
+                        created_via="text",
+                    ),
+                )
+                created_tasks.append({"id": new_t.id, "title": new_t.title})
+
         pending: List[Task] = list_tasks(db, user.id, status_filter="pending")
         completed: List[Task] = list_tasks(db, user.id, status_filter="completed")
         pending_summary = [
@@ -100,13 +150,14 @@ def _execute_personal_assistant_agent(
             "role": "system",
             "content": (
                 "You are ZETESIS AI Personal Assistant Agent. Organize schedules, generate daily productivity "
-                "summaries, and propose prioritized action items based on the user's real tasks."
+                "summaries, and summarize any tasks created or pending in the user's real task list."
             ),
         },
         {
             "role": "user",
             "content": (
                 f"Instructions: {instructions}\n"
+                f"Newly Created Tasks: {created_tasks}\n"
                 f"Pending Tasks ({len(pending_summary)}): {pending_summary}\n"
                 f"Completed Tasks Count: {len(completed)}\n"
                 + (f"\nAdditional Context:\n{shared_context}" if shared_context else "")
@@ -114,7 +165,11 @@ def _execute_personal_assistant_agent(
         },
     ]
     output = generate_chat_completion(prompt, temperature=0.3, max_tokens=900)
-    return output, {"pending_task_count": len(pending_summary), "tasks": pending_summary}
+    return output, {
+        "pending_task_count": len(pending_summary),
+        "tasks": pending_summary,
+        "created_tasks": created_tasks,
+    }
 
 
 def _execute_data_analyst_agent(

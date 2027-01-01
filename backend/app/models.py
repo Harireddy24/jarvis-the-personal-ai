@@ -225,6 +225,8 @@ class UserMemory(Base):
     )
     category = Column(String(64), default="preference", nullable=False)
     content = Column(Text, nullable=False)
+    related_concepts_json = Column(JSON, nullable=True)
+    access_level = Column(String(32), default="private", nullable=False)  # private | workspace | restricted
     is_approved = Column(Boolean, default=True, nullable=False)
     is_sensitive = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=utcnow, nullable=False)
@@ -251,6 +253,8 @@ class Task(Base):
     priority = Column(String(20), default="medium", nullable=False)
     is_completed = Column(Boolean, default=False, nullable=False, index=True)
     created_via = Column(String(20), default="text", nullable=False)
+    ai_result = Column(Text, nullable=True)
+    executed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=utcnow, nullable=False)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
@@ -570,3 +574,294 @@ class AutomationWorkflow(Base):
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
     user = relationship("User", back_populates="workflows")
+
+
+# ==========================================
+# MINDVAULT Knowledge Intelligence Models
+# ==========================================
+class RevokedToken(Base):
+    """Blacklist table for explicitly logged-out JWT tokens."""
+
+    __tablename__ = "revoked_tokens"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    token_hash = Column(String(64), unique=True, index=True, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, default=utcnow, nullable=False)
+
+
+class Category(Base):
+    """Normalized knowledge category per user."""
+
+    __tablename__ = "categories"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_categories_user_name"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(80), nullable=False)
+    description = Column(String(255), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class Tag(Base):
+    """Normalized tag label per user."""
+
+    __tablename__ = "tags"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_tags_user_name"),)
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(64), nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+
+class KnowledgeDocument(Base):
+    """Multi-format MINDVAULT knowledge document (PDF, DOCX, TXT, CSV, MD)."""
+
+    __tablename__ = "documents"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    category_id = Column(
+        Integer,
+        ForeignKey("categories.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    title = Column(String(255), nullable=False)
+    original_filename = Column(String(255), nullable=False)
+    stored_filename = Column(String(255), nullable=False)
+    file_format = Column(String(16), nullable=False, index=True)
+    file_size_bytes = Column(Integer, nullable=False)
+    content_hash = Column(String(64), nullable=False, index=True)
+    version = Column(Integer, default=1, nullable=False)
+    page_count = Column(Integer, default=1, nullable=False)
+    word_count = Column(Integer, default=0, nullable=False)
+    chunk_count = Column(Integer, default=0, nullable=False)
+    extracted_text = Column(Text, nullable=False)
+    summary = Column(Text, nullable=True)
+    keywords_json = Column(JSON, nullable=True)
+    metadata_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False, index=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+    category = relationship("Category")
+    chunks = relationship(
+        "DocumentChunk",
+        back_populates="document",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="DocumentChunk.chunk_index.asc()",
+    )
+    tag_links = relationship(
+        "DocumentTag",
+        back_populates="document",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class DocumentTag(Base):
+    """Many-to-many join linking MINDVAULT documents and tags."""
+
+    __tablename__ = "document_tags"
+    __table_args__ = (
+        UniqueConstraint("document_id", "tag_id", name="uq_document_tags_pair"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    document_id = Column(
+        Integer,
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tag_id = Column(
+        Integer,
+        ForeignKey("tags.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    document = relationship("KnowledgeDocument", back_populates="tag_links")
+    tag = relationship("Tag")
+
+
+class DocumentChunk(Base):
+    """Semantic text chunk referencing its FAISS vector ID slot."""
+
+    __tablename__ = "document_chunks"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    document_id = Column(
+        Integer,
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    chunk_index = Column(Integer, nullable=False)
+    page_or_section = Column(String(64), nullable=True)
+    chunk_text = Column(Text, nullable=False)
+    token_estimate = Column(Integer, default=0, nullable=False)
+    vector_id = Column(Integer, nullable=True, index=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+    document = relationship("KnowledgeDocument", back_populates="chunks")
+
+
+class KnowledgeEntity(Base):
+    """Extracted concept, person, organization, technology, or research topic."""
+
+    __tablename__ = "knowledge_entities"
+    __table_args__ = (
+        UniqueConstraint("user_id", "normalized_name", name="uq_entity_user_norm_name"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(160), nullable=False)
+    normalized_name = Column(String(160), nullable=False, index=True)
+    entity_type = Column(String(48), default="concept", nullable=False, index=True)
+    description = Column(Text, nullable=True)
+    source_document_id = Column(
+        Integer,
+        ForeignKey("documents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    mention_count = Column(Integer, default=1, nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class KnowledgeRelationship(Base):
+    """Directed weighted edge connecting two KnowledgeEntities."""
+
+    __tablename__ = "knowledge_relationships"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_entity_id = Column(
+        Integer,
+        ForeignKey("knowledge_entities.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    target_entity_id = Column(
+        Integer,
+        ForeignKey("knowledge_entities.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    relationship_type = Column(String(80), default="related_to", nullable=False)
+    evidence_snippet = Column(Text, nullable=True)
+    weight = Column(Float, default=1.0, nullable=False)
+    source_document_id = Column(
+        Integer,
+        ForeignKey("documents.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class ResearchReport(Base):
+    """10-section structured RAG research report with explicit verified citations."""
+
+    __tablename__ = "research_reports"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    query = Column(String(500), nullable=False)
+    report_json = Column(JSON, nullable=False)
+    sources_json = Column(JSON, nullable=False)
+    verified_claims_count = Column(Integer, default=0, nullable=False)
+    unverified_claims_count = Column(Integer, default=0, nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False, index=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class MindVaultAgentTask(Base):
+    """5-stage MINDVAULT Multi-Agent Research & Verification pipeline execution."""
+
+    __tablename__ = "agent_tasks"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    goal = Column(Text, nullable=False)
+    status = Column(String(32), default="pending", nullable=False, index=True)
+    current_stage = Column(String(64), default="queued", nullable=False)
+    stages_json = Column(JSON, nullable=False)
+    report_id = Column(
+        Integer,
+        ForeignKey("research_reports.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    token_usage = Column(Integer, default=0, nullable=False)
+    error_log = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class SearchHistory(Base):
+    """User query log for semantic search, research, and graph exploration."""
+
+    __tablename__ = "search_history"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    query = Column(String(500), nullable=False)
+    search_type = Column(String(32), default="semantic", nullable=False, index=True)
+    filters_json = Column(JSON, nullable=True)
+    result_count = Column(Integer, default=0, nullable=False)
+    top_document_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False, index=True)
+
